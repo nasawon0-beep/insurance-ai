@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -754,6 +755,9 @@ fun SyncScreen(
     onAuthenticate: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     viewModel: SyncModel = LocalScreenModels.current?.sync ?: viewModel<SyncViewModel>(),
 ) {
+    val connectionChanging by viewModel.connectionChanging.collectAsState()
+    val detachedData by viewModel.detachedData.collectAsState()
+    var connectionAction by remember { mutableStateOf<Boolean?>(null) }
     val conflicts by viewModel.conflicts.collectAsState()
     val status by viewModel.status.collectAsState()
     val pairingState by viewModel.pairingState.collectAsState()
@@ -847,6 +851,15 @@ fun SyncScreen(
                         } else {
                             Text("등록 정보는 안전하게 보관되며 같은 PC에 자동으로 다시 연결합니다.")
                         }
+                        Text("휴대폰 한 대는 PC 한 대에만 연결합니다.")
+                        OutlinedButton(
+                            enabled = !connectionChanging && !pairingState.inFlight && !recoveryState.inFlight && !addressState.inFlight && resolutionState.inFlightIds.isEmpty(),
+                            onClick = { connectionAction = true }, modifier = Modifier.fillMaxWidth(),
+                        ) { Text("새 PC에 연결") }
+                        TextButton(
+                            enabled = !connectionChanging && !pairingState.inFlight && !recoveryState.inFlight && !addressState.inFlight && resolutionState.inFlightIds.isEmpty(),
+                            onClick = { connectionAction = false },
+                        ) { Text("연결 해제") }
                         TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "고급 설정 닫기" else "고급 설정") }
                         if (advanced) {
                             Text("PC 주소 · $connectionLabel")
@@ -858,9 +871,15 @@ fun SyncScreen(
                             })
                         }
                     }
+                } else if (detachedData) MoaCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("PC 연결 해제됨", fontWeight = FontWeight.Bold)
+                        Text("폰의 기존 자료는 보관 중이며 자동 전송하지 않습니다. 새 PC 연결 시 이전 자료를 정리하고 새 PC의 자료를 받습니다.")
+                        Button(enabled = !connectionChanging, onClick = { connectionAction = true }, modifier = Modifier.fillMaxWidth()) { Text("새 PC에 연결") }
+                    }
                 } else MoaCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("처음 PC 등록", fontWeight = FontWeight.Bold)
+                        Text("PC 한 대 연결", fontWeight = FontWeight.Bold)
                         Text("PC 모아둠 → 설정·진단 → 모바일 연결 → ‘QR로 폰 연결’을 누른 뒤 아래 버튼으로 QR을 찍으세요.")
                         Button(
                             modifier = Modifier.fillMaxWidth(),
@@ -976,10 +995,18 @@ fun SyncScreen(
                 }
             }
             item {
-                MoaSyncStatusPanel(status, registered, conflicts.size,
-                    registered && registrationState == ConnectionRegistrationState.ACTIVE && !pairingState.inFlight, viewModel::syncNow)
+                val visibleStatus = when {
+                    connectionChanging -> "연결 변경 중"
+                    detachedData -> "연결 해제됨 · 폰의 자료 보관 중"
+                    registrationState == ConnectionRegistrationState.RECOVERY_REQUIRED -> "연결 복구 또는 새 PC 연결이 필요합니다"
+                    !registered && status == "동기화 완료" -> "새 PC 연결 대기"
+                    else -> status
+                }
+                MoaSyncStatusPanel(visibleStatus, registered, conflicts.size,
+                    registered && registrationState == ConnectionRegistrationState.ACTIVE && !pairingState.inFlight && !connectionChanging, viewModel::syncNow)
+                if (status.contains("완료하지 못했습니다")) Text(status, color = MaterialTheme.colorScheme.error)
             }
-            items(conflicts, key = { it.id }) { conflict ->
+            items(if (registered) conflicts else emptyList(), key = { it.id }) { conflict ->
                 ConflictCard(
                     conflict = conflict,
                     inFlight = conflict.id in resolutionState.inFlightIds,
@@ -991,6 +1018,22 @@ fun SyncScreen(
                 )
             }
         }
+    }
+    connectionAction?.let { newPc ->
+        AlertDialog(
+            onDismissRequest = { connectionAction = null },
+            title = { Text(if (newPc) "새 PC로 연결을 바꿀까요?" else "PC 연결을 해제할까요?") },
+            text = { Text(if (newPc)
+                "자료가 섞이지 않도록 이 폰의 고객·계약·상담·분석 자료와 전송 대기 ${pendingCount}건을 삭제합니다. PC 원본 자료는 삭제하지 않습니다. 이후 새 PC의 QR을 스캔해 자료를 받습니다. 전송하지 않은 자료는 복구할 수 없습니다."
+                else "자동 동기화를 중단하고 폰의 연결 인증정보를 지웁니다. 저장 자료와 전송 대기 ${pendingCount}건은 폰에 보관합니다. 이전 PC의 등록 목록은 PC에서 별도로 해제해 주세요.") },
+            dismissButton = { TextButton(onClick = { connectionAction = null }) { Text("취소") } },
+            confirmButton = { TextButton(onClick = {
+                connectionAction = null
+                qrInvite = null; code = ""; recoveryCode = ""; movedEndpoint = ""; movedPin = ""; movedPinConfirmed = false
+                endpoint = ""; pin = ""; qrMessage = null; manualEntry = false; advanced = false
+                viewModel.disconnect(newPc)
+            }) { Text(if (newPc) "폰 자료 정리 후 새 연결" else "연결 해제") } },
+        )
     }
     deleteTarget?.let {
         AlertDialog(

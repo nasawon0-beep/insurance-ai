@@ -198,6 +198,38 @@ class SyncSettingsTest {
         assertFalse(settings.hasStagedRecovery())
     }
 
+    @Test
+    fun disconnectIsDurableAndDropsActiveAndRecoveryCredentials() {
+        val store = MemoryStore()
+        val settings = SyncSettings(store, FixtureCipher())
+        settings.save(connection.endpoint, connection.certificateSha256, connection.token)
+        settings.stageRecoveryToken("replacement-token-with-sufficient-entropy")
+        settings.disconnect()
+        val restarted = SyncSettings(store, FixtureCipher())
+        assertTrue(restarted.hasDetachedData())
+        assertFalse(restarted.isConfigured())
+        assertFalse(restarted.isReadyForAutomaticSync())
+        assertFalse(restarted.hasStagedRecovery())
+        assertEquals(null, restarted.load())
+        assertThrows(IllegalStateException::class.java) {
+            restarted.save(connection.endpoint, connection.certificateSha256, connection.token)
+        }
+        restarted.clear()
+        restarted.save(connection.endpoint, connection.certificateSha256, connection.token)
+        assertTrue(restarted.isConfigured())
+    }
+
+    @Test
+    fun failedDisconnectKeepsExistingRegistrationAndReportsFailure() {
+        val store = MemoryStore()
+        val settings = SyncSettings(store, FixtureCipher())
+        settings.save(connection.endpoint, connection.certificateSha256, connection.token)
+        store.commitResult = false
+        assertThrows(IllegalStateException::class.java) { settings.disconnect() }
+        assertTrue(settings.isConfigured())
+        assertFalse(settings.hasDetachedData())
+    }
+
     private class MemoryStore(
         var commitResult: Boolean = true,
         val values: MutableMap<String, String> = mutableMapOf(),

@@ -40,6 +40,14 @@ internal class BlueCaptureModels(private val variant:String="normal") : Customer
  private fun completed()=Job().apply{complete()}
  override fun saveAllowedEdit(customer:CustomerEntity,phone:String,address:String,memo:String,onSaved:()->Unit)=completed()
  override fun addConsultation(draft:ConsultationDraft,onSaved:()->Unit)=completed()
+ override val connectionChanging = MutableStateFlow(false)
+ override val detachedData = MutableStateFlow(false)
+ override fun disconnect(prepareNewPc: Boolean): Job {
+     registered.value = false
+     registrationState.value = ConnectionRegistrationState.UNREGISTERED
+     detachedData.value = !prepareNewPc
+     return completed()
+ }
  override fun pair(endpoint:String,pin:String,code:String,requestAuthentication:UiAuthenticate)=completed()
  override fun recoverConnection(code:String,endpoint:String,pin:String,confirmedFromPc:Boolean,requestAuthentication:UiAuthenticate)=completed()
  override fun onPairingCodeChanged(code:String){}
