@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
+from .report_money import parse_amount, report_unit
+
 
 class DocumentType(Enum):
     PROPOSAL = "proposal"  # 가입제안서
@@ -184,7 +186,7 @@ def _new_id() -> str:
 
 _AMOUNT_RE = re.compile(r"(?P<amount>\d[\d,]*(?:\.\d+)?\s*(?:억|천|백|십)?\s*만?|\d[\d,]*\s*원)(?:\s|$)")
 _DATE_RE = re.compile(r"\d{4}[-.]\d{2}[-.]\d{2}")
-_AMOUNT_TOKEN_RE = r"\d[\d,]*(?:\.\d+)?\s*(?:억(?:\s*\d[\d,]*(?:\.\d+)?\s*만(?:\s*\d[\d,]*(?:\.\d+)?\s*천)?)?|천\s*만|백\s*만|십\s*만|만(?:\s*\d[\d,]*(?:\.\d+)?\s*천)?|천|백|십|원)?"
+_AMOUNT_TOKEN_RE = r"\d[\d,.]*(?:\s*[억만천백십](?:\s*\d[\d,.]*)?)*\s*원?"
 _ROW_RE = re.compile(
     rf"^(?P<no>\d{{1,3}})\s+(?P<ctype>실손|정액|기타)\s+"
     rf"(?P<body>.+?)\s+(?P<amount>{_AMOUNT_TOKEN_RE})$"
@@ -325,40 +327,6 @@ def normalize_standard_name(company_name: str | None, standard_name: str | None 
     return "기타"
 
 
-def parse_amount(amount_text: str | None) -> Optional[int]:
-    s = (amount_text or "").replace(",", "").replace("원", "").strip()
-    if not s:
-        return None
-    total = 0
-    m = re.search(r"(\d+(?:\.\d+)?)\s*억", s)
-    if m:
-        total += int(float(m.group(1)) * 100_000_000)
-    m = re.search(r"(\d+(?:\.\d+)?)\s*천\s*만", s)
-    if m:
-        total += int(float(m.group(1)) * 10_000_000)
-    m = re.search(r"(\d+(?:\.\d+)?)\s*백\s*만", s)
-    if m:
-        total += int(float(m.group(1)) * 1_000_000)
-    m = re.search(r"(\d+(?:\.\d+)?)\s*십\s*만", s)
-    if m:
-        total += int(float(m.group(1)) * 100_000)
-    m = re.search(r"(\d+(?:\.\d+)?)\s*만", s)
-    if m and "천만" not in s and "백만" not in s and "십만" not in s:
-        total += int(float(m.group(1)) * 10_000)
-        tail = re.search(r"만\s*(\d+(?:\.\d+)?)\s*천", s)
-        if tail:
-            total += int(float(tail.group(1)) * 1_000)
-    if total == 0:
-        # 원문 표에서 "1천"은 1천만원 약식으로 사용된다.
-        standalone = re.fullmatch(r"(\d+(?:\.\d+)?)\s*천", s)
-        if standalone:
-            total += int(float(standalone.group(1)) * 10_000_000)
-    if total:
-        return total
-    m = re.search(r"\d+(?:\.\d+)?", s)
-    return int(float(m.group(0))) if m else None
-
-
 def _split_company_standard(body: str) -> tuple[str, str]:
     compact_body = compact(body)
     known_std = [
@@ -457,7 +425,7 @@ def _parse_appendix_pages(pages: list[tuple[int, str]], source_file_name: str | 
                 "source_type": "contract_ledger",
                 "source_link_status": "unlinked",
                 "review_status": "unreviewed",
-                "amount": parse_amount(m.group("amount")),
+                "amount": parse_amount(m.group("amount"), report_unit(text)),
                 "amount_text": m.group("amount"),
                 "start_date": current_policy.get("start_date"),
                 "end_date": current_policy.get("end_date"),
@@ -499,7 +467,7 @@ def _parse_detail_list_pages(pages: list[tuple[int, str]], source_file_name: str
                 "source_type": "detail_list",
                 "source_link_status": "source_exact" if std else "unlinked",
                 "review_status": "unreviewed",
-                "amount": parse_amount(m.group("amount")),
+                "amount": parse_amount(m.group("amount"), report_unit(text)),
                 "amount_text": m.group("amount"),
                 "start_date": m.group("start").replace(".", "-"),
                 "end_date": m.group("end").replace(".", "-"),
@@ -536,7 +504,7 @@ def _parse_short_form_summary_pages(pages: list[tuple[int, str]], source_file_na
                     if not amount_parts:
                         amount_parts = ["-"]
                     break
-                if re.fullmatch(r"[\d,]+(?:억|만|원)?", tok):
+                if re.fullmatch(_AMOUNT_TOKEN_RE, tok):
                     amount_parts.append(tok)
                     continue
                 break
@@ -545,7 +513,7 @@ def _parse_short_form_summary_pages(pages: list[tuple[int, str]], source_file_na
                 amount = None
             else:
                 amount_text = " ".join(amount_parts)
-                amount = parse_amount(amount_text) or 0
+                amount = parse_amount(amount_text, report_unit(text))
             seen.add(rider)
             rows.append({
                 "source_file_name": source_file_name,
@@ -558,7 +526,7 @@ def _parse_short_form_summary_pages(pages: list[tuple[int, str]], source_file_na
                 "standard_name": std,
                 "amount": amount,
                 "amount_text": amount_text,
-                "amount_status": "unknown_dash" if amount is None else ("explicit_zero" if amount == 0 else "known"),
+                "amount_status": infer_amount_status(amount, amount_text),
                 "confidence": 0.9,
                 "raw_text": line,
             })
@@ -569,7 +537,7 @@ def _parse_diagnosis_detail_pages(pages: list[tuple[int, str]], source_file_name
     """한 줄로 추출된 '보장군 보장상세 권장금액 가입금액' 표를 담보 원장으로 변환한다."""
     rows: list[dict] = []
     seen: set[str] = set()
-    amount_value_re = re.compile(r"-?(?:\d[\d,]*(?:\.\d+)?(?:억\d[\d,]*만|억|천만|백만|십만|만|원)?|0)")
+    amount_value_re = re.compile(rf"-?(?:{_AMOUNT_TOKEN_RE})|-")
     for page_no, text in pages:
         if "보장군보장상세권장금액가입금액" not in compact(text):
             continue
@@ -613,7 +581,7 @@ def _parse_diagnosis_detail_pages(pages: list[tuple[int, str]], source_file_name
                 "coverage_type": None,
                 "rider_name": rider,
                 "standard_name": normalize_standard_name(rider, rider),
-                "amount": parse_amount(amount_text) or 0,
+                "amount": parse_amount(amount_text, report_unit(text)),
                 "amount_text": amount_text,
                 "confidence": 0.88,
                 "raw_text": line,
@@ -633,7 +601,7 @@ def infer_amount_status(amount, amount_text, supplied=None) -> str:
         return "unknown_dash"
     if not text and amount is None:
         return "unknown_blank"
-    if amount == 0 and re.sub(r"\s+", "", text) in {"0", "0원"}:
+    if amount == 0 and parse_amount(text, "원") == 0:
         return "explicit_zero"
     if amount is None:
         return "parse_failed"
@@ -893,7 +861,7 @@ def parse_contract_detail_references_from_pdf(
                         "rider_no": row[0], "coverage_type": row[1], "rider_name": row[2], "rider_name_raw": row[2],
                         "standard_name": row[3] or "기타", "standard_name_raw": row[3],
                         "standard_name_extracted_raw": row[3], "standard_name_verification": "raw_cell",
-                        "amount": parse_amount(row[4]), "amount_text": row[4],
+                        "amount": parse_amount(row[4], report_unit(text)), "amount_text": row[4],
                         "document_status": "REFERENCE", "review_status": "needs_review",
                         "source_type": "contract_ledger", "source_link_status": "unlinked", "confidence": 0.99,
                     }
@@ -918,11 +886,12 @@ def parse_credit_summaries_from_pdf(pdf_path: str) -> list[dict]:
     seen = set()
     with pdfplumber.open(pdf_path) as pdf:
         for page_no, page in enumerate(pdf.pages, 1):
+            unit = report_unit(page.extract_text() or "")
             for table_index, table in enumerate(page.find_tables()):
                 for row_index, raw in enumerate(table.extract() or []):
                     row = [str(c or "").strip() for c in raw]
                     if len(row) == 8 and compact(row[1]) in _SHORT_FORM_STANDARD_NAMES and row[4] in {"충분", "부족", "미가입"}:
-                        value = parse_amount(row[2])
+                        value = parse_amount(row[2], unit)
                         if value is not None:
                             recommendations.setdefault(compact(row[1]), set()).add(value)
                     if len(row) != 7 or compact(row[1]) not in _SHORT_FORM_STANDARD_NAMES:
@@ -933,7 +902,7 @@ def parse_credit_summaries_from_pdf(pdf_path: str) -> list[dict]:
                     if identity in seen:
                         continue
                     seen.add(identity)
-                    amount = parse_amount(row[2])
+                    amount = parse_amount(row[2], unit)
                     result.append({
                         "coverage_name": normalize_standard_name(None, row[1]),
                         "standard_name": normalize_standard_name(None, row[1]),
@@ -999,6 +968,7 @@ def parse_policy_coverages_from_pdf(
     last_appendix_rider_no: int | None = None
     with pdfplumber.open(pdf_path) as pdf:
         for page_no, page in enumerate(pdf.pages, start=1):
+            unit = report_unit(page.extract_text() or "")
             for table_index, found_table in enumerate(page.find_tables() or []):
                 rows = [[_cell_text(cell) for cell in row] for row in (found_table.extract() or [])]
                 if not rows:
@@ -1040,7 +1010,7 @@ def parse_policy_coverages_from_pdf(
                         standard_extracted = row[indices["신정원담보명"]]
                         standard_raw = _rowspan_cell_text(found_table, rows, source_row, indices["신정원담보명"])
                         amount_text = row[indices["가입금액"]]
-                        amount = parse_amount(amount_text)
+                        amount = parse_amount(amount_text, unit)
                         ledger.append({
                             "source_file_name": source_file_name,
                             "source_hash": source_hash,
@@ -1090,7 +1060,7 @@ def parse_policy_coverages_from_pdf(
                             continue
                         rider = row[indices["담보명"]]
                         amount_text = row[indices["가입금액"]]
-                        amount = parse_amount(amount_text)
+                        amount = parse_amount(amount_text, unit)
                         dates = _DATE_RE.findall(row[indices["보험기간"]])
                         ledger.append({
                             "source_file_name": source_file_name, "source_hash": source_hash,
@@ -1136,7 +1106,7 @@ def parse_policy_coverages_from_pdf(
                                 "standard_name": normalize_standard_name(None, current_group),
                                 "standard_name_raw": current_group, "insurer": current_insurer,
                                 "product_name": row[indices["상품명"]], "rider_name": rider,
-                                "amount": parse_amount(amount_text), "amount_text": amount_text,
+                                "amount": parse_amount(amount_text, unit), "amount_text": amount_text,
                                 "start_date": row[indices["보험시기"]].replace(".", "-"),
                                 "end_date": row[indices["보험종기"]].replace(".", "-"), "source_page": page_no,
                             })
@@ -1183,7 +1153,7 @@ def parse_policy_coverages_from_pdf(
                     ) if standard_index is not None else (None, "needs_review")
                     standard_raw = standard_verified or standard_extracted_raw
                     amount_text = row[amount_index]
-                    amount = parse_amount(amount_text)
+                    amount = parse_amount(amount_text, unit)
                     ledger.append({
                         "source_file_name": source_file_name, "source_hash": source_hash, "source_page": page_no,
                         "source_occurrence_key": f"ledger:{source_hash or 'nohash'}:{page_no}:{table_index}:{row_index}",

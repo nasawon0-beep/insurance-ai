@@ -8,6 +8,36 @@ from database.db import connect, init_schema
 from database import repo
 
 
+@pytest.mark.parametrize("printed,unit,expected", [
+    ("5천원", None, 5000), ("1만5,000원", None, 15000),
+    ("1만5천원", None, 15000), ("1천만원", None, 10000000),
+    ("1억5,000만원", None, 150000000), ("1억2천5백만원", None, 125000000),
+    ("5,000원", "만원", 5000), ("5천", "원", 5000), ("5천", "만원", 50000000),
+    ("2.5", "만원", 25000), ("5천", None, None), ("5천원 이상", None, None),
+    ("1만 5,00원", None, None), ("1 500원", None, None),
+    ("0원", None, 0), ("-", None, None),
+])
+def test_report_amount_requires_complete_interpretation(printed, unit, expected):
+    assert policy_coverages.parse_amount(printed, unit) == expected
+
+
+def test_report_uses_each_column_unit_and_keeps_unreadable_amount_on_source_page(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from database.report_summary import read_report_summary, preview_row
+
+    table = [["분류", "담보", "권장금액(만원)", "가입금액(원)", "부족액", "진단"],
+             ["수술", "상해수술", "10", "5천원", "", "부족"],
+             ["수술", "질병수술", "10", "1만5,000원", "", "부족"],
+             ["기타", "간병", "10", "5천 이상", "", "확인필요"]]
+    pdf = SimpleNamespace(pages=[SimpleNamespace(extract_tables=lambda: [table])])
+    monkeypatch.setattr("pdfplumber.open", lambda _: nullcontext(pdf))
+    rows = read_report_summary("fixture", [(1, "보장별 상세 내역 권장금액")])
+    assert [(r["source_page"], preview_row(r)["shortage_amount"]) for r in rows] == [
+        (1, 95000), (1, 85000), (1, None)]
+    assert rows[-1]["amount_status"] == "parse_failed" and rows[-1]["amount_text"] == "5천 이상"
+
+
 def test_report_summary_joins_only_matching_kb_goals_and_preserves_missing_amount(monkeypatch):
     from contextlib import nullcontext
     from types import SimpleNamespace
@@ -132,6 +162,9 @@ def test_credit_bureau_detail_table_is_contract_ledger_without_summary_double_co
             return table_rows
 
     class FakePage:
+        def extract_text(self):
+            return "가입담보 상세 List (단위: 원)"
+
         def find_tables(self):
             return [FakeTable()]
 
@@ -235,7 +268,7 @@ NO 구분 회사 담보명 신정원 담보명 가입금액
     rows = policy_coverages.parse_policy_coverages_from_pages([(30, page)], "sample.pdf", "hash")
     assert [(row["rider_name"], row["amount"]) for row in rows] == [
         ("특정질병수술급여금", 3_846_000),
-        ("다른 자동차 운전담보", 10_000_000),
+        ("다른 자동차 운전담보", 1_000),
     ]
 
 

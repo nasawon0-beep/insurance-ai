@@ -8,10 +8,10 @@ import pdfplumber
 from pdfplumber.utils import cluster_objects
 
 from .policy_coverages import compact, infer_amount_status, normalize_standard_name, parse_amount
+from .report_money import report_unit
 
 
 ASSESSMENTS = {"충분", "부족", "미가입", "적정", "확인필요"}
-CURRENCY = r"(?:\d[\d,.억만천백십\s]*원|[-–])"
 # A similar catalogue label does not establish the same coverage or rate range.
 KB_DISTINCT = {
     "상해80%미만후유장해", "질병80%미만후유장해", "장기요양간병비",
@@ -65,7 +65,7 @@ def _compact_meritz_cards(page, number: int) -> list[dict]:
         starts = [i for i, word in enumerate(values) if word["text"] == "보장"]
         for i, end in zip(starts, starts[1:] + [len(values)]):
             cell = values[i:end]
-            amounts = re.fullmatch(rf"보장\s+({CURRENCY})\s+권장금액\s+({CURRENCY})", " ".join(w["text"] for w in cell))
+            amounts = re.fullmatch(r"보장\s+(.+?)\s+권장금액\s+(.+)", " ".join(w["text"] for w in cell))
             if not amounts:
                 continue
             left = cell[0]["x0"]
@@ -102,7 +102,12 @@ def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
             if not (meritz or kb_total or kb_goal):
                 continue
             for ti, table in enumerate(pdf.pages[number - 1].extract_tables()):
-                meritz_table = meritz and any("권장금액" in cells and "가입금액" in cells for cells in table)
+                header = next((cells for cells in table if len(cells) >= 4 and
+                               ("권장금액" in compact(cells[2] or "") or
+                                any("기준담보" in compact(c or "") for c in cells))), [])
+                meritz_table = meritz and bool(header) and "가입금액" in compact(header[3] or "")
+                current_unit = report_unit(text, (header[3 if meritz_table else 2] or "") if header else "")
+                goal_unit = report_unit(text, (header[2] or "") if header else "")
                 group = None
                 for ri, cells in enumerate(table):
                     row = [" ".join((cell or "").split()) for cell in cells]
@@ -115,22 +120,22 @@ def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
                         current, goal, status = row[3], row[2], row[5]
                         goal_page = number
                         standard = raw
-                    elif kb_total and len(row) == 7 and all(re.fullmatch(r"[\d,.억만천백십원+\-\s]*", c) for c in row[2:]):
+                    elif kb_total and len(row) == 7 and all(re.fullmatch(r"[\d,.억만천백십원+–\-\s]*", c) for c in row[3:]):
                         current = row[2]
                         standard = raw if compact(raw) in KB_DISTINCT else normalize_standard_name(None, raw)
                     elif kb_goal and len(row) in (6, 8):
                         assessment = row[5] if len(row) == 6 else row[4]
-                        if assessment in ASSESSMENTS and parse_amount(row[2]) is not None:
-                            goals[compact(raw)].append((row[2], assessment, number))
+                        if assessment in ASSESSMENTS:
+                            goals[compact(raw)].append((row[2], parse_amount(row[2], goal_unit), assessment, number))
                         continue
                     else:
                         continue
-                    value = parse_amount(current)
+                    value = parse_amount(current, current_unit)
                     group = row[0] or group
                     summary.append(dict(source_type="observed_summary", coverage_name=standard,
                         source_coverage_name=raw, source_group=group, amount=value, amount_text=current,
                         amount_status=infer_amount_status(value, current), recommended_amount_text=goal,
-                        recommended_amount=parse_amount(goal), source_status=status, source_page=number,
+                        recommended_amount=parse_amount(goal, goal_unit), source_status=status, source_page=number,
                         source_table=ti, source_row=ri, recommendation_page=goal_page,
                         report_format="메리츠" if meritz_table else "KB"))
         if not summary:
@@ -138,9 +143,9 @@ def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
                 summary.extend(_compact_meritz_cards(pdf.pages[number-1], number))
     for item in summary:
         matches = goals.get(compact(item["source_coverage_name"]), [])
-        if item["report_format"] == "KB" and matches and len({(parse_amount(g), s) for g, s, _ in matches}) == 1:
-            goal, status, page = matches[0]
-            item.update(recommended_amount_text=goal, recommended_amount=parse_amount(goal),
+        if item["report_format"] == "KB" and matches and len({(v, s) for _, v, s, _ in matches}) == 1:
+            goal, value, status, page = matches[0]
+            item.update(recommended_amount_text=goal, recommended_amount=value,
                         source_status=status, recommendation_page=page)
     return summary
 

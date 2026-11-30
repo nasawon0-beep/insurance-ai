@@ -9,23 +9,8 @@ from typing import Dict, List, Optional
 
 import pdfplumber
 
-try:  # 기존 표준담보 정규화 로직 재사용
-    from .policy_coverages import infer_amount_status, normalize_standard_name
-except Exception:  # pragma: no cover
-    def normalize_standard_name(company_name: str | None, standard_name: str | None = None) -> str:
-        return (standard_name or company_name or "기타").strip() or "기타"
-
-    def infer_amount_status(amount, amount_text, supplied=None) -> str:
-        text = str(amount_text or "").strip()
-        if supplied:
-            return str(supplied)
-        if text == "-":
-            return "unknown_dash"
-        if not text and amount is None:
-            return "unknown_blank"
-        if amount == 0 and text.replace(" ", "") in {"0", "0원"}:
-            return "explicit_zero"
-        return "parse_failed" if amount is None else "known"
+from .policy_coverages import infer_amount_status, normalize_standard_name
+from .report_money import parse_amount, report_unit
 
 try:
     from .coverage_mapping import STANDARD_COVERAGE_CATEGORIES, normalize_coverage_name
@@ -160,7 +145,7 @@ def _parse_detail_list_pages(pdf_path: str, pages: List[int]) -> List[ParsedCove
                     amount_text = _get_cell(row, amount_col)
                     if not amount_text:
                         continue
-                    amount = _parse_amount(amount_text)
+                    amount = parse_amount(amount_text, report_unit(text, _get_cell(header, amount_col)))
 
                     if not current_insurer or not current_product:
                         continue
@@ -218,6 +203,9 @@ def _parse_category_detail_pages(pdf_path: str, pages: List[int]) -> List[Parsed
                     amount_col = _find_col_index(header, ["가입금액"])
                     status_col = _find_col_index(header, ["과부족"])
 
+                header = table[header_row] if header_row >= 0 else []
+                current_unit = report_unit(text, _get_cell(header, amount_col))
+                goal_unit = report_unit(text, _get_cell(header, recommended_col))
                 current_group = ""
                 for row in table[header_row + 1:]:
                     if not row or all(not cell for cell in row):
@@ -230,21 +218,22 @@ def _parse_category_detail_pages(pdf_path: str, pages: List[int]) -> List[Parsed
                     status = _get_cell(row, status_col)
                     if not coverage_name or status not in {"충분", "부족", "미가입", "확인필요", "적정"}:
                         continue
+                    amount = parse_amount(amount_text, current_unit)
                     coverages.append(ParsedCoverage(
                         insurer="통합보장분석",
                         product_name="M·보장분석",
                         coverage_name=coverage_name,
                         coverage_period=current_group or None,
                         payment_period=None,
-                        amount=_parse_amount(amount_text),
+                        amount=amount,
                         amount_text=amount_text,
-                        amount_status=infer_amount_status(_parse_amount(amount_text), amount_text),
+                        amount_status=infer_amount_status(amount, amount_text),
                         source_page=page_num,
                         source_type="category_detail",
                         confidence=0.9,
                         source_coverage_name=coverage_name,
                         source_status=status,
-                        recommended_amount=_parse_amount(_get_cell(row, recommended_col)),
+                        recommended_amount=parse_amount(_get_cell(row, recommended_col), goal_unit),
                         recommended_amount_text=_get_cell(row, recommended_col),
                     ))
 
@@ -298,41 +287,6 @@ def _get_cell(row: list, col_index: Optional[int]) -> str:
     if cell is None:
         return ""
     return re.sub(r"\s+", " ", str(cell)).strip()
-
-
-def _parse_amount(text: str) -> Optional[int]:
-    """금액 파싱"""
-    if not text or str(text).strip() == "-":
-        return None
-
-    text = str(text).replace(",", "").replace("원", "").strip()
-
-    amount = 0
-    eok_match = re.search(r"(\d+(?:\.\d+)?)\s*억", text)
-    man_match = re.search(r"(\d+(?:\.\d+)?)\s*만", text)
-    cheon_match = re.search(r"(\d+(?:\.\d+)?)\s*천", text)
-    baek_match = re.search(r"(\d+(?:\.\d+)?)\s*백", text)
-    sip_match = re.search(r"(\d+(?:\.\d+)?)\s*십", text)
-
-    if eok_match:
-        amount += int(float(eok_match.group(1)) * 100_000_000)
-    if man_match:
-        amount += int(float(man_match.group(1)) * 10_000)
-    elif cheon_match:
-        amount += int(float(cheon_match.group(1)) * 10_000_000)
-    elif baek_match:
-        amount += int(float(baek_match.group(1)) * 1_000_000)
-    elif sip_match:
-        amount += int(float(sip_match.group(1)) * 100_000)
-
-    if amount > 0:
-        return amount
-
-    num_match = re.search(r"\d+(?:\.\d+)?", text)
-    if num_match:
-        return int(float(num_match.group(0)))
-
-    return None
 
 
 def _join_period(start: str, end: str) -> Optional[str]:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CoverageBadge from "./components/CoverageBadge";
 import { engineFetch } from "./engine";
 import { formatErrorDetail } from "./errorDetail";
@@ -138,7 +138,6 @@ type CoverageTreeNode = {
 };
 
 const RECENT_CUSTOMERS_KEY = "coverageAnalysis.recentCustomerIds";
-const DEBUG_PREFIX = "[CoverageAnalysis]";
 
 // 1단 카테고리 고정 순서 (메리츠 기준)
 const CATEGORY_ORDER = [
@@ -158,14 +157,12 @@ const CATEGORY_ORDER = [
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    console.log(`${DEBUG_PREFIX} api:request`, { method: init?.method ?? "GET", path });
     // Customers.tsx와 동일하게 engineFetch를 통해 호출한다.
     // engineFetch가 X-Insurance-AI-Secret / X-Actor-Id 인증 헤더를 주입한다.
     res = await engineFetch(path, {
       headers: init?.body instanceof FormData ? undefined : { "Content-Type": "application/json" },
       ...init,
     });
-    console.log(`${DEBUG_PREFIX} api:response`, { method: init?.method ?? "GET", path, status: res.status, ok: res.ok });
   } catch (e) {
     if (isFetchNetworkError(e)) {
       throw new Error(formatLocalEngineNetworkError(e));
@@ -531,14 +528,29 @@ export default function CoverageAnalysisScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const selection = useRef({ id: "" });
+  const analysisRequest = useRef(0);
 
   const selectedCustomer = useMemo(
     () => customers.find((customer) => customer.id === customerId) ?? null,
     [customers, customerId],
   );
 
+  const changeCustomer = useCallback((id: string) => {
+    if (selection.current.id === id) return;
+    selection.current = { id };
+    ++analysisRequest.current;
+    setData(null);
+    setPolicyCoverages([]);
+    setError(null);
+    setRefreshMessage(null);
+    setRefreshing(false);
+    setAnalysisBusy(Boolean(id));
+    setCustomerId(id);
+  }, []);
+
   const selectCustomer = useCallback((customer: CustomerOption) => {
-    setCustomerId(customer.id);
+    changeCustomer(customer.id);
     setCustomerQuery(customer.name);
     setCustomerSearchOpen(false);
     setRecentCustomerIds((current) => {
@@ -546,7 +558,7 @@ export default function CoverageAnalysisScreen() {
       window.localStorage.setItem(RECENT_CUSTOMERS_KEY, JSON.stringify(next));
       return next;
     });
-  }, []);
+  }, [changeCustomer]);
 
   const loadCustomers = useCallback(async (options?: { rethrow?: boolean }) => {
     setCustomersBusy(true);
@@ -555,14 +567,14 @@ export default function CoverageAnalysisScreen() {
       const body = await api<unknown>("/coverage-analysis-runs");
       const list = normalizeRunCustomers(body);
       setCustomers(list);
-      setCustomerId((current) => (current && list.some((customer) => customer.id === current) ? current : ""));
+      if (!list.some(customer => customer.id === selection.current.id)) changeCustomer("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       if (options?.rethrow) throw e;
     } finally {
       setCustomersBusy(false);
     }
-  }, []);
+  }, [changeCustomer]);
 
   useEffect(() => {
     try {
@@ -574,6 +586,8 @@ export default function CoverageAnalysisScreen() {
   }, []);
 
   const loadAnalysis = useCallback(async () => {
+    if (selection.current.id !== customerId) return;
+    const request = ++analysisRequest.current;
     if (!customerId) {
       setData(null);
       setPolicyCoverages([]);
@@ -587,28 +601,33 @@ export default function CoverageAnalysisScreen() {
         api<CoverageResponse>(`/customers/${customerId}/coverage-analysis?audience=internal`),
         api<PolicyCoveragesResponse>(`/customers/${customerId}/policy-coverages`),
       ]);
+      if (request !== analysisRequest.current) return;
       setData(analysis);
       setPolicyCoverages(Array.isArray(coverages.policy_coverages) ? coverages.policy_coverages : []);
     } catch (e) {
+      if (request !== analysisRequest.current) return;
       setData(null);
       setPolicyCoverages([]);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setAnalysisBusy(false);
+      if (request === analysisRequest.current) setAnalysisBusy(false);
     }
   }, [customerId]);
 
   const handleRefresh = useCallback(async () => {
+    const selected = selection.current;
     setRefreshing(true);
     setError(null);
     setRefreshMessage(null);
     try {
       await loadCustomers({ rethrow: true });
+      if (selection.current !== selected) return;
 
       if (customerId) {
         // 현재 React state는 앱 외부 등록/복구보다 오래됐을 수 있다.
         // 최신 revision을 GET한 뒤 그 id를 CAS 요청에 사용한다.
         const result = await refreshLatestCoverageAnalysis<CoverageRefreshResponse>(api, customerId);
+        if (selection.current !== selected) return;
         const docType = result.doc_type ?? "coverage_analysis";
         if (docType === "proposal") {
           setRefreshMessage("가입제안서는 신규 제안 검토용이라 보유담보에 저장하지 않았습니다.");
@@ -616,15 +635,16 @@ export default function CoverageAnalysisScreen() {
           return;
         }
         await loadAnalysis();
+        if (selection.current !== selected) return;
         setRefreshMessage(`보장분석서 재계산 완료${result.items_count != null ? ` (${result.items_count}개 항목)` : ""}`);
       } else {
         setRefreshMessage("고객 목록을 새로 조회했습니다. 재계산할 고객을 선택하세요.");
       }
     } catch (e) {
-      console.error("새로고침 실패:", e);
+      if (selection.current !== selected) return;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setRefreshing(false);
+      if (selection.current === selected) setRefreshing(false);
     }
   }, [customerId, loadAnalysis, loadCustomers]);
 
@@ -634,11 +654,12 @@ export default function CoverageAnalysisScreen() {
     policyCoverageId?: string,
   ) => {
     if (!customerId) throw new Error("고객을 먼저 선택하세요.");
+    const selected = selection.current;
     await api(`/customers/${customerId}/coverage-source-occurrences/${occurrenceId}/review`, {
       method: "POST",
       body: JSON.stringify({ action, policy_coverage_id: policyCoverageId }),
     });
-    await loadAnalysis();
+    if (selection.current === selected) await loadAnalysis();
   }, [customerId, loadAnalysis]);
 
   useEffect(() => {

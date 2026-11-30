@@ -495,7 +495,6 @@ function CapturePanel({
 
   const recalculateCoverageIfNeeded = async (cid: string, row: any, savedCoverageCount = 0) => {
     console.log("[보장분석 재계산] 시작", {
-      cid,
       doc_type: row.doc_type,
       savedCoverageCount,
       extractedCoverageCount: row.policy_coverages?.length,
@@ -556,8 +555,7 @@ function CapturePanel({
     };
     const polling = pollProgress();
     try {
-      console.log("[DEBUG] 재계산 호출 ID:", cid);
-      const response = await api(`/customers/${cid}/coverage-analysis/recalculate`, {
+      await api(`/customers/${cid}/coverage-analysis/recalculate`, {
         method: "POST",
         body: JSON.stringify({
           audience: "customer",
@@ -567,28 +565,10 @@ function CapturePanel({
           observed_summary: observedSummary,
         }),
       });
-      console.log("[보장분석 재계산] 성공", response);
-      console.log("[저장 로그]", JSON.stringify({
-        timestamp: new Date().toISOString(),
-        customer_id: cid,
-        doc_type: row.doc_type,
-        saved_coverages: savedCoverageCount,
-        recalculated: true,
-        error: null,
-      }, null, 2));
       setMsg("✅ 저장 완료 - 보장분석 자동 생성 완료!");
       onBackgroundJob?.({ id: "coverage-analysis", label: "보장분석", status: "done", message: "보장분석 완료" });
       return true;
     } catch (error: any) {
-      console.error("[보장분석 재계산] 실패", error);
-      console.log("[저장 로그]", JSON.stringify({
-        timestamp: new Date().toISOString(),
-        customer_id: cid,
-        doc_type: row.doc_type,
-        saved_coverages: savedCoverageCount,
-        recalculated: false,
-        error: error instanceof Error ? error.message : String(error),
-      }, null, 2));
       const errorMsg = error?.message || String(error);
       setMsg(null);
       onBackgroundJob?.({
@@ -626,7 +606,7 @@ function CapturePanel({
         const f = row.fields ?? {};
         const rd = String(row.rrn ?? f.rrn ?? "").replace(/\D/g, "");
         let cid: string | null = null;
-        console.log("[DEBUG] 고객 저장 전 ID:", row.customer_id ?? row.match?.id ?? null);
+
         if (row.action === "merge" && row.match) {
           const ex = row.match;
           const patch: Record<string, string> = {};
@@ -664,8 +644,6 @@ function CapturePanel({
           const mergedResponse = { merged: true, merged_id: ex.id };
           cid = resolveSavedCustomerId(mergedResponse, ex.id);
           if (!cid) throw new Error("고객 저장 응답에서 customer_id를 확인할 수 없습니다.");
-          console.log("[DEBUG] 고객 저장 응답:", mergedResponse);
-          console.log("[DEBUG] 실제 사용 ID:", cid);
           mergedId = cid;
           res.merged++;
         } else {
@@ -682,8 +660,6 @@ function CapturePanel({
           const created = await api("/customers", { method: "POST", body: JSON.stringify(payload) });
           cid = resolveSavedCustomerId(created);
           if (!cid) throw new Error("고객 저장 응답에서 customer_id를 확인할 수 없습니다.");
-          console.log("[DEBUG] 고객 저장 응답:", created);
-          console.log("[DEBUG] 실제 사용 ID:", cid);
           lastNewId = cid;
           if (rd.length === 13) {
             try {
@@ -823,12 +799,15 @@ function CapturePanel({
     try {
       const r = await engineFetch(`/capture/batches/${lastBatch.id}/undo`, { method: "POST" });
       const d = await r.json().catch(() => ({}));
+      if (!r.ok && r.status !== 410 && r.status !== 404) {
+        setErr(d.detail || `HTTP ${r.status} · 잠시 후 다시 시도해 주세요.`);
+        return;
+      }
       setLastBatch(null);
       setUndoConfirm(false);
       localStorage.removeItem("iai.lastCaptureBatch");
       if (r.status === 410) setErr("되돌릴 수 있는 시간이 지났습니다.");
       else if (r.status === 404) setMsg("되돌릴 항목이 없습니다.");
-      else if (!r.ok) setErr(d.detail || `HTTP ${r.status}`);
       else {
         setMsg(`되돌렸습니다 — 고객 ${d.deleted.customers} · 보험계약 ${d.deleted.policies} · 상담 ${d.deleted.consultations}`);
         onChanged();
@@ -1775,7 +1754,7 @@ function ExportBox() {
       <b>데이터 내보내기</b>
       <p style={{ fontSize: 12, color: "#888", margin: "4px 0" }}>
         고객·계약·상담을 CSV 3개 + README 로 묶어 zip 으로 저장합니다 (UTF-8 BOM, 엑셀에서 바로 열림).
-        주민등록번호는 입력 기능이 켜져 있을 때만 포함됩니다.
+        내보낸 파일에는 주민등록번호가 포함되지 않습니다.
       </p>
       <button onClick={makeZip} disabled={busy}>
         {busy ? "만드는 중…" : "내보내기 파일 만들기"}

@@ -440,8 +440,8 @@ def _coverage_amount(row: dict[str, Any]) -> int:
         amount = 0
     if amount > 0:
         return amount
-    parsed = _parse_amounts(str(row.get("amount_text") or ""))
-    return max(parsed) if parsed else 0
+    from .report_money import parse_amount
+    return parse_amount(row.get("amount_text")) or 0
 
 
 def _matches_policy_coverage(item: dict[str, Any], row: dict[str, Any]) -> bool:
