@@ -18,11 +18,15 @@ test('capture preview never claims manual review is completed, including zero co
   walk(ast);
   assert.ok(banner, 'actual capture count banner must exist');
   const code = ts.transpileModule(`return (${banner.getText(ast)});`, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText;
-  for (const coverageCount of [0, 2]) {
-    const element = new Function('React', 'activeRows', 'contractCount', 'coverageCount', code)(React, [{}], 1, coverageCount);
+  const renderBanner = new Function('React', 'activeRows', 'contractCount', 'heldContractCount', 'coverageCount', code);
+  for (const [coverageCount, heldContractCount] of [[0, 0], [2, 1]]) {
+    const element = renderBanner(React, [{}], 1, heldContractCount, coverageCount);
     const html = renderToStaticMarkup(element);
     assert.match(html, /분석 미리보기/);
     assert.doesNotMatch(html, /검수 완료|✅/);
+    assert.ok(html.includes('선택 계약 1건'));
+    assert.equal(html.includes('연결 보류'), heldContractCount > 0);
+    if (heldContractCount > 0) assert.ok(html.includes('연결 보류 1건'));
     assert.ok(html.includes(`담보 ${coverageCount}건`));
   }
 });
