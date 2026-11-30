@@ -71,8 +71,13 @@ export function ReportCoverageTable({ rows, sourceHash }: { rows: ReportRow[]; s
   const active = groups.includes(group) ? group : "";
   const visible = rows.filter(r => (!active || groupOf(r) === active) && key(r.source_coverage_name).includes(key(search)));
   if (!rows.length) return null;
-  return <section className="report-coverage" aria-label="보험사 원본 분석">
-    <h3>{rows[0].report_format || "보험사"} 보장분석 원본</h3>
+  return <details className="report-coverage">
+    <summary>
+      <strong>{rows[0].report_format || "보험사"} 보장분석 원본</strong>
+      <span className="report-count">담보 {rows.length}개</span>
+      <span className="report-toggle"><span className="when-closed">펼쳐보기</span><span className="when-open">접기</span></span>
+    </summary>
+    <div className="report-body">
     {sourceHash && <div><label>원본 PDF 연결 <input type="file" accept="application/pdf,.pdf" onChange={e => {
       const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void attach(f);
     }} /></label><span role="status">{pdfMessage}</span></div>}
@@ -95,5 +100,7 @@ export function ReportCoverageTable({ rows, sourceHash }: { rows: ReportRow[]; s
         <td>{r.source_page ? pageLink(r.source_page, r.source_page+"쪽") : "확인 필요"}{r.recommendation_page && r.recommendation_page !== r.source_page ? <> · {pageLink(r.recommendation_page, "진단 "+r.recommendation_page+"쪽")}</> : ""}</td>
       </tr>;
     })}</tbody></table></div>
-  </section>;
+    {visible.length === 0 && <p role="status">검색 조건에 맞는 담보가 없습니다.</p>}
+    </div>
+  </details>;
 }

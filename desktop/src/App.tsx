@@ -39,7 +39,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { engineFetch, ensureLocalEngineRecovered, activateAccountWorkspace } from "./engine";
 import { formatLocalEngineNetworkError, isFetchNetworkError } from "./localEngineErrors";
 import { checkForUpdate, installUpdate, type UpdateCheck } from "./updater";
-import { isCoverageAnalysisDocument, isProposalDocument, selectPolicyForImport, selectReviewedPolicyCoverages } from "./coverageDocument";
+import { isAggregateSummaryPolicy, isCoverageAnalysisDocument, isProposalDocument, selectPolicyForImport, selectReviewedPolicyCoverages } from "./coverageDocument";
 
 type EngineStatus = {
   local_engine?: string;
@@ -844,7 +844,15 @@ function CapturePanel({
     r === "phone" ? "전화 일치" : r === "name+birthdate" ? "동일인" : r === "name" ? "동명" : "";
 
   const activeRows = rows.filter((row: any) => row.action !== "skip");
-  const contractCount = activeRows.reduce((sum: number, row: any) => sum + (Array.isArray(row.policies) ? row.policies.length : 0), 0);
+  let contractCount = 0;
+  let heldContractCount = 0;
+  for (const row of activeRows) {
+    (row.policies ?? []).forEach((policy: PolicyDraft, index: number) => {
+      if (isAggregateSummaryPolicy(policy)) return;
+      if (policy.identity_review_required && !String(policy.policy_number ?? "").trim()) heldContractCount++;
+      else if (row.policyChecked?.[index] !== false && selectPolicyForImport(policy)) contractCount++;
+    });
+  }
   const coverageCount = activeRows.reduce((sum: number, row: any) => {
     const direct = Array.isArray(row.policy_coverages) ? row.policy_coverages.length : 0;
     const nested = Array.isArray(row.policies)
@@ -1216,7 +1224,7 @@ function CapturePanel({
             }}
           >
             <div style={{ marginBottom: 10, fontSize: 14, color: "var(--color-text-primary)", fontWeight: 700 }}>
-              분석 미리보기 — 고객 {activeRows.length}명 · 계약 {contractCount}건 · 담보 {coverageCount}건
+              분석 미리보기 — 고객 {activeRows.length}명 · 선택 계약 {contractCount}건{heldContractCount > 0 && ` · 연결 보류 ${heldContractCount}건`} · 검토 담보 {coverageCount}건
             </div>
             <button
               aria-label="고객 등록 및 저장"
@@ -1903,10 +1911,10 @@ function DataAnalysisScreen({
         업로드 전용 화면입니다. 조회는 고객 탭과 보장분석 탭에서 진행합니다.
       </p>
       <div className="data-analysis-tabs" role="tablist" aria-label="자료 종류" onKeyDown={moveSection}>
-        {sectionButton("new", "새고객 등록", "상세 입력·파일/텍스트 분석")}
-        {sectionButton("bulk", "일괄등록", "엑셀/CSV 업로드")}
-        {sectionButton("customerPdf", "고객자료 PDF", "증권·제안서·상담자료 업로드")}
-        {sectionButton("coveragePdf", "보장분석서 PDF", "보장분석 자료 업로드")}
+        {sectionButton("new", "새 고객 등록", "고객 한 명 직접 입력 · 파일 분석")}
+        {sectionButton("bulk", "일괄 등록", "엑셀·CSV로 여러 고객 등록")}
+        {sectionButton("customerPdf", "고객자료 PDF", "증권·제안서·상담자료")}
+        {sectionButton("coveragePdf", "보장분석서 PDF", "메리츠·KB 등 보험사 분석서")}
       </div>
       <div className="data-analysis-panel" role="tabpanel" id="data-panel-new" aria-labelledby="data-tab-new" style={{ display: section === "new" ? "block" : "none" }} aria-hidden={section !== "new"}>
         <CustomersScreen

@@ -49,7 +49,7 @@ type CoverageItem = {
   calculated_current_amount?: number;
   calculated_amount_status?: string;
   source_difference?: string | null;
-  gap_amount: number;
+  gap_amount: number | null;
   priority?: string;
   priority_score?: number;
   customer_summary?: string;

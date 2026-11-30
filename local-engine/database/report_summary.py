@@ -5,11 +5,13 @@ import re
 from collections import defaultdict
 
 import pdfplumber
+from pdfplumber.utils import cluster_objects
 
 from .policy_coverages import compact, infer_amount_status, normalize_standard_name, parse_amount
 
 
 ASSESSMENTS = {"충분", "부족", "미가입", "적정", "확인필요"}
+CURRENCY = r"(?:\d[\d,.억만천백십\s]*원|[-–])"
 # A similar catalogue label does not establish the same coverage or rate range.
 KB_DISTINCT = {
     "상해80%미만후유장해", "질병80%미만후유장해", "장기요양간병비",
@@ -53,12 +55,47 @@ def meritz_contract_list(path: str, pages: list[tuple[int, str]]) -> list[dict] 
     return contracts if found else None
 
 
+def _compact_meritz_cards(page, number: int) -> list[dict]:
+    # A horizontal band has up to three independent cards. Bind the title
+    # and amounts by their left edge so an unreadable neighbour cannot shift them.
+    lines = cluster_objects(page.extract_words(), "top", tolerance=3)
+    rows = []
+    for heading, values in zip(lines, lines[1:]):
+        values = sorted(values, key=lambda word: word["x0"])
+        starts = [i for i, word in enumerate(values) if word["text"] == "보장"]
+        for i, end in zip(starts, starts[1:] + [len(values)]):
+            cell = values[i:end]
+            amounts = re.fullmatch(rf"보장\s+({CURRENCY})\s+권장금액\s+({CURRENCY})", " ".join(w["text"] for w in cell))
+            if not amounts:
+                continue
+            left = cell[0]["x0"]
+            right = values[end]["x0"] if end < len(values) else page.width
+            title = sorted((w for w in heading if left-3 <= w["x0"] < right-3), key=lambda w: w["x0"])
+            if not title or abs(title[0]["x0"]-left) > 3:
+                continue
+            match = re.fullmatch(r"(.+?)\s+(\S+)\s+\d[\d,.]*\s*%", " ".join(w["text"] for w in title))
+            if not match or match[2] not in ASSESSMENTS or "%" in match[1]:
+                continue
+            raw, status = match.groups()
+            current, goal = amounts.groups()
+            amount = parse_amount(current)
+            rows.append(dict(source_type="observed_summary", coverage_name=raw, source_coverage_name=raw,
+                             amount=amount, amount_text=current, amount_status=infer_amount_status(amount, current),
+                             recommended_amount_text=goal, recommended_amount=parse_amount(goal), source_status=status,
+                             source_page=number, source_table=0, source_row=len(rows), recommendation_page=number,
+                             report_format="메리츠"))
+    return rows
+
+
 def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
     summary = []
     goals = defaultdict(list)
+    compact_pages = []
     with pdfplumber.open(path) as pdf:
         for number, text in pages:
             title = compact(text)
+            if title.startswith("간편보장분석") and "컨설팅전" in title[:45]:
+                compact_pages.append(number)
             meritz = "보장별상세내역" in title and "권장금액" in title
             kb_total = "전체보장현황" in title and "기준담보" in title
             kb_goal = "진단현황" in title or "담보진단" in title
@@ -96,6 +133,9 @@ def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
                         recommended_amount=parse_amount(goal), source_status=status, source_page=number,
                         source_table=ti, source_row=ri, recommendation_page=goal_page,
                         report_format="메리츠" if meritz_table else "KB"))
+        if not summary:
+            for number in compact_pages:
+                summary.extend(_compact_meritz_cards(pdf.pages[number-1], number))
     for item in summary:
         matches = goals.get(compact(item["source_coverage_name"]), [])
         if item["report_format"] == "KB" and matches and len({(parse_amount(g), s) for g, s, _ in matches}) == 1:

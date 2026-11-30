@@ -226,19 +226,24 @@ th { background: var(--moa-subtle); color: var(--color-text-secondary); font-wei
 
 /* ---------- data analysis (자료분석) ---------- */
 .data-analysis {
+  container-type: inline-size;
   max-width: 1230px; margin: 0 auto; padding: 8px 24px 40px; font-size: 14px; line-height: 1.6;
 }
 .data-analysis-title { margin: 0 0 6px; font-size: 26px; font-weight: 800; letter-spacing: -0.04em; }
 .data-analysis-lead { margin: 0 0 22px; font-size: 14px; color: var(--color-text-secondary); }
-.data-analysis-tabs { display: flex; flex-wrap: wrap; gap: 28px; margin-bottom: 24px; border-bottom: 1px solid var(--color-border-default); }
+.data-analysis-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }
 .data-analysis-tab {
-  display: flex; align-items: baseline; gap: 8px; min-height: 44px; padding: 0 0 12px !important; text-align: left;
-  background: none !important; border: 0 !important; border-bottom: 3px solid transparent !important; border-radius: 0 !important;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; padding: 12px 16px !important; text-align: left;
+  background: var(--color-bg-surface) !important; border: 1px solid var(--color-input-border) !important; border-radius: var(--moa-radius) !important;
   color: var(--color-text-primary) !important; font-weight: 700;
 }
-.data-analysis-tab[aria-selected="true"] { color: var(--color-accent-text) !important; border-bottom-color: var(--color-accent-text) !important; }
+.data-analysis-tab:hover { background: var(--color-bg-hover) !important; }
+.data-analysis-tab[aria-selected="true"] { background: var(--color-accent-soft) !important; color: var(--color-accent-text) !important; border-color: currentColor !important; box-shadow: inset 3px 0 currentColor; }
+.data-analysis-tab:focus-visible, .report-coverage summary:focus-visible { outline: 3px solid var(--color-border-focus); outline-offset: 2px; }
 .data-analysis-tab-label { font-size: 15px; }
-.data-analysis-tab-desc { font-size: 13px; font-weight: 400; color: var(--color-text-secondary); }
+.data-analysis-tab-desc { font-size: 13px; line-height: 1.4; font-weight: 400; color: var(--color-text-secondary); word-break: keep-all; }
+@container (max-width: 52rem) { .data-analysis-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 20rem) { .data-analysis-tabs { grid-template-columns: 1fr; } }
 .data-analysis-panel { background: transparent; }
 #data-panel-new { background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: var(--moa-radius); padding: 24px; }
 .data-analysis-panel > div[style*="dashed"] { border-style: solid !important; border-radius: var(--moa-radius) !important; padding: 24px !important; }
@@ -271,8 +276,7 @@ th { background: var(--moa-subtle); color: var(--color-text-secondary); font-wei
   .customers-list-panel { width: 100%; }
   .customers-list-panel > div:last-child { max-height: 420px !important; }
   .data-analysis { padding: 8px 12px 32px; }
-  .data-analysis-tabs { gap: 16px; }
-  .data-analysis-tab-desc { display: none; }
+  .data-analysis-tabs { gap: 8px; }
 }
 
 /* Shared interaction contract, matching Android and public account screens. */

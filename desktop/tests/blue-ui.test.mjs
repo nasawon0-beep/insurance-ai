@@ -93,7 +93,7 @@ test('data analysis uses accessible text tabs, not demo behaviour', () => {
   assert.match(body, /role="tab"/);
   assert.match(body, /aria-selected=\{section === key\}/);
   assert.match(body, /className="data-analysis"/);
-  for (const label of ['새고객 등록', '일괄등록', '고객자료 PDF', '보장분석서 PDF']) assert.ok(body.includes(label), label);
+  for (const label of ['새 고객 등록', '일괄 등록', '고객자료 PDF', '보장분석서 PDF']) assert.ok(body.includes(label), label);
 });
 
 test('data analysis body, table and button text is at least 14px', () => {

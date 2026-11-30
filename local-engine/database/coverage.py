@@ -604,10 +604,16 @@ def _extract_current_amount(item: dict[str, Any], policies: list[dict[str, Any]]
     return best, sorted(set(matched)), "known" if best > 0 else "unknown" if matched else "no_evidence"
 
 
+_UNKNOWN_AMOUNT = {"unknown", "partial_unknown", "unknown_dash", "unknown_blank", "parse_failed"}
+
+
+def _unconfirmed_amount(amount_status, status):
+    return amount_status in _UNKNOWN_AMOUNT or (amount_status == "no_evidence" and status == "확인필요")
+
+
 def _compute_status(recommended: int, current: int, has_evidence: bool, amount_failed: bool = False):
     if amount_failed and has_evidence:
-        gap = max(recommended - current, 0)
-        return "확인필요", gap, current / recommended if recommended else 0, gap / recommended if recommended else 0
+        return "확인필요", 0, 0, 0
     if current <= 0:
         status = "미가입"
     elif current < recommended:
@@ -883,7 +889,7 @@ def _build_items(
             source_difference = None
         key = f"{item['category_group']}::{item['coverage_name']}"
         evidence = evidence_by_key.get(key, [])
-        amount_failed = amount_status in {"unknown", "partial_unknown", "unknown_dash", "unknown_blank", "parse_failed"}
+        amount_failed = amount_status in _UNKNOWN_AMOUNT
         source_goal = observed.get("recommended_amount") if observed else None
         recommended = source_goal if type(source_goal) is int and source_goal >= 0 else item["recommended_amount"]
         calculated_status, gap, coverage_ratio, gap_ratio = _compute_status(
@@ -892,6 +898,8 @@ def _build_items(
         status = observed_status if observed_status in {"충분", "부족", "미가입", "확인필요"} else calculated_status
         if amount_failed or (profile.get("source") in {"capture_pdf", "customer_link_refresh", "source_occurrence_review"} and amount_status == "no_evidence"):
             status = "확인필요"
+        if _unconfirmed_amount(amount_status, status):
+            gap, coverage_ratio, gap_ratio = 0, 0, 0
         items.append({
             **item,
             "recommended_amount": recommended,
@@ -960,7 +968,7 @@ def _build_items(
     for row, explanation in zip(items, explanations):
         row["customer_summary"] = (
             "원문 가입금액이 미기재되어 확인이 필요합니다."
-            if row.get("amount_status") in {"unknown", "partial_unknown", "unknown_dash", "unknown_blank", "parse_failed"} or (row.get("amount_status") == "no_evidence" and row["status"] == "확인필요")
+            if _unconfirmed_amount(row.get("amount_status"), row["status"])
             else explanation
         )
     _emit_progress(
@@ -1015,7 +1023,7 @@ def _persist_run(
             "SELECT * FROM coverage_analysis WHERE customer_id = ? AND run_id = ? AND manual_override = 1",
             (customer_id, previous["id"]),
         ).fetchall()}
-        fields = ("current_amount", "recommended_amount", "status", "gap_amount", "coverage_ratio",
+        fields = ("current_amount", "amount_status", "recommended_amount", "status", "gap_amount", "coverage_ratio",
                   "gap_ratio", "priority", "priority_score", "customer_display", "customer_summary",
                   "internal_memo", "manual_override", "override_reason", "reviewed_by", "reviewed_at")
         for item in items:
@@ -1208,6 +1216,8 @@ def _row_to_item(row: sqlite3.Row, *, audience: str) -> dict[str, Any]:
     # 과거 revision을 조용히 바꾸지 않는다.
     item["matched_policy_ids"] = matched_policy_ids
     item["matched_policy_coverage_ids"] = matched_policy_coverage_ids
+    if _unconfirmed_amount(item["amount_status"], item["status"]):
+        item.update(gap_amount=None, coverage_ratio=None, gap_ratio=None)
     if audience == "internal":
         item["evidence"] = evidence
     else:
@@ -1536,7 +1546,14 @@ def patch_item(conn: sqlite3.Connection, customer_id: str, coverage_id: str, pat
         return _row_to_item(row, audience="internal")
     recommended = int(changed.get("recommended_amount", row["recommended_amount"]) or 0)
     current = int(changed.get("current_amount", row["current_amount"]) or 0)
-    if "recommended_amount" in changed or "current_amount" in changed or "status" not in changed:
+    if "current_amount" in changed:
+        changed["amount_status"] = "explicit_zero" if current == 0 else "known"
+    if not {"recommended_amount", "current_amount", "status"}.intersection(changed):
+        changed["status"] = row["status"]
+    if _unconfirmed_amount(changed.get("amount_status", row["amount_status"]), changed.get("status", row["status"])):
+        changed.setdefault("status", "확인필요")
+        changed.update(gap_amount=0, coverage_ratio=0, gap_ratio=0)
+    elif "recommended_amount" in changed or "current_amount" in changed or "status" not in changed:
         status, gap, coverage_ratio, gap_ratio = _compute_status(recommended, current, False)
         changed.setdefault("status", status)
         changed["gap_amount"] = gap
