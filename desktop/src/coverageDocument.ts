@@ -25,6 +25,11 @@ export function isProposalDocument(value: unknown): boolean {
   return normalizeCoverageDocumentType(value) === "proposal";
 }
 
+export function selectPolicyForImport(policy: Record<string, unknown>): boolean {
+  return Boolean(policy.insurer || policy.product_name)
+    && (policy.identity_review_required !== true || Boolean(String(policy.policy_number ?? "").trim()));
+}
+
 export function isAggregateSummaryCoverage(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;

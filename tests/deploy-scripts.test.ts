@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("..", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8").replace(/\r\n/g, "\n");
 const syntaxOk = (path: string) => {
-  const bashPath = new URL(path, root).pathname.replace(/^\/([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`);
+  const bashPath = fileURLToPath(new URL(path, root)).replace(/\\/g, "/").replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`);
   return spawnSync("bash", ["-n", bashPath], { encoding: "utf8" });
 };
 

@@ -30,7 +30,7 @@ import { computeMergeRows, memoAppend, type MergeRow } from "./mergeDiff";
 import { normalizeDate } from "./normalizeDate";
 import { parsePremium } from "./parsePremium";
 import { hasPendingDraft } from "./analysisDraft";
-import { isCoverageAnalysisDocument, isProposalDocument, selectReviewedPolicyCoverages } from "./coverageDocument";
+import { isCoverageAnalysisDocument, isProposalDocument, selectPolicyForImport, selectReviewedPolicyCoverages } from "./coverageDocument";
 
 type Customer = {
   id: string;
@@ -1144,7 +1144,7 @@ export default function CustomersScreen({
       if (it.source_hash || it.policies?.length) {
         const policies = it.policies ?? [];
         setPendingPolicies(policies);
-        setPolicyChecked(policies.map((p: PolicyDraft) => !!(p.insurer || p.product_name)));
+        setPolicyChecked(policies.map(selectPolicyForImport));
       }
       if (it.source_hash || it.coverage_status?.length) setPendingCoverage(it.coverage_status ?? []);
       setPendingCoverageReview({
@@ -1261,7 +1261,7 @@ export default function CustomersScreen({
     };
     const saveExtractedAnalysis = async (cid: string, row: any) => {
       if (Array.isArray(row.policies) && row.policies.length > 0) {
-        const pol = await savePolicies(api, cid, row.policies, row.policies.map(() => true));
+        const pol = await savePolicies(api, cid, row.policies, row.policies.map(selectPolicyForImport));
         if (pol.failures.length > 0) throw new Error(`보험계약 저장 ${pol.failures.length}건 실패`);
       }
       const ledger = await saveCoverageLedgerFor(cid, row.doc_type, {

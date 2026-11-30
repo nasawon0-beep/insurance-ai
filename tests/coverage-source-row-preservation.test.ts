@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectReviewedPolicyCoverages} from '../desktop/src/coverageDocument.ts';
+import {selectPolicyForImport, selectReviewedPolicyCoverages} from '../desktop/src/coverageDocument.ts';
+
+test('an unidentified vehicle stays in review while identified contracts can be saved', () => {
+  const candidate = {insurer: '합성보험', identity_review_required: true};
+  assert.equal(selectPolicyForImport(candidate), false);
+  assert.equal(selectPolicyForImport({...candidate, policy_number: 'EXAMPLE-123'}), true);
+  assert.equal(selectPolicyForImport({insurer: '합성보험', product_name: '테스트상품'}), true);
+});
 
 test('physical source rows survive missing insurer while aggregate summaries stay excluded',()=>{
   const physical={insurer:null,rider_name:'SYNTHETIC',source_type:'contract_ledger',source_occurrence_key:'ledger:fixture:2:0:3',source_page:2,source_row:3};

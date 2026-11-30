@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { COVERAGE_CATALOG } from "./coverageCatalog";
 
 export type ReportRow = {
@@ -33,15 +33,51 @@ function groupOf(row: ReportRow) {
   return catalogue.get(key(row.standard_name))?.category ?? "기타";
 }
 
-export function ReportCoverageTable({ rows }: { rows: ReportRow[] }) {
+export function ReportCoverageTable({ rows, sourceHash }: { rows: ReportRow[]; sourceHash?: string | null }) {
   const [group, setGroup] = useState("");
   const [search, setSearch] = useState("");
+  const [pdf, setPdf] = useState<File | null>(null);
+  const [url, setUrl] = useState("");
+  const [page, setPage] = useState<number | null>(null);
+  const [pdfMessage, setPdfMessage] = useState("");
+  const selection = useRef(0);
+  useEffect(() => {
+    if (!pdf) { setUrl(""); return; }
+    const localUrl = URL.createObjectURL(pdf);
+    setUrl(localUrl);
+    return () => URL.revokeObjectURL(localUrl);
+  }, [pdf]);
+  const attach = async (file?: File) => {
+    if (!file) return;
+    const id = ++selection.current;
+    setPdf(null);
+    setPage(null);
+    setPdfMessage("원본 확인 중…");
+    try {
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      if (selection.current !== id) return;
+      const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+      if (hash !== sourceHash) { setPdfMessage("분석에 사용한 원본 PDF를 선택해 주세요."); return; }
+      setPdf(file);
+      setPdfMessage("원본이 일치합니다. 표에서 확인할 쪽을 선택하세요.");
+    } catch {
+      if (selection.current === id) setPdfMessage("파일을 읽을 수 없습니다. 원본 PDF를 다시 선택해 주세요.");
+    }
+  };
+  const pageLink = (number: number, label: string) => url
+    ? <button type="button" onClick={() => setPage(number)}>{label}</button>
+    : label;
   const groups = Array.from(new Set(rows.map(groupOf)));
   const active = groups.includes(group) ? group : "";
   const visible = rows.filter(r => (!active || groupOf(r) === active) && key(r.source_coverage_name).includes(key(search)));
   if (!rows.length) return null;
   return <section className="report-coverage" aria-label="보험사 원본 분석">
     <h3>{rows[0].report_format || "보험사"} 보장분석 원본</h3>
+    {sourceHash && <div><label>원본 PDF 연결 <input type="file" accept="application/pdf,.pdf" onChange={e => {
+      const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void attach(f);
+    }} /></label><span role="status">{pdfMessage}</span></div>}
+    {url && page && <div><button type="button" onClick={() => setPage(null)}>원본 닫기</button>
+      <iframe className="report-source-pdf" key={page} title={`원본 PDF ${page}쪽`} src={`${url}#page=${page}`} /></div>}
     <label>분류 <select value={active} onChange={event => setGroup(event.target.value)}>
       <option value="">전체</option>{groups.map(g => <option key={g}>{g}</option>)}</select></label>
     <label>담보명 <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
@@ -56,7 +92,7 @@ export function ReportCoverageTable({ rows }: { rows: ReportRow[] }) {
         <td>{won(r.recommended_amount)}</td><td>{won(gap(r.recommended_amount,r.amount))}</td>
         <td>{r.source_status || "확인 필요"}</td><td>{appGoal == null ? "대응 기준 없음" : won(appGoal)}</td>
         <td>{appGoal == null ? "—" : won(gap(appGoal,r.amount))}</td>
-        <td>{r.source_page ? r.source_page+"쪽" : "확인 필요"}{r.recommendation_page && r.recommendation_page !== r.source_page ? " · 진단 "+r.recommendation_page+"쪽" : ""}</td>
+        <td>{r.source_page ? pageLink(r.source_page, r.source_page+"쪽") : "확인 필요"}{r.recommendation_page && r.recommendation_page !== r.source_page ? <> · {pageLink(r.recommendation_page, "진단 "+r.recommendation_page+"쪽")}</> : ""}</td>
       </tr>;
     })}</tbody></table></div>
   </section>;

@@ -1321,13 +1321,15 @@ def get_analysis_response(
         items = [i for i in items if i["status"] != "충분" and i["priority"] != "표시제외"]
     if priority:
         items = [i for i in items if i["priority"] == priority]
+    run_profile = json.loads(run["profile_json"] or "{}")
     return {
         "customer_id": customer_id,
         "run_id": run["id"],
         "status": run["status"],
         "audience": audience,
         "catalog_version": run["catalog_version"],
-        "report_rows": json.loads(run["profile_json"] or "{}").get("report_rows", []),
+        "report_rows": run_profile.get("report_rows", []),
+        "report_source_hash": run_profile.get("source_hash"),
         "summary": _response_summary(run, all_rows, items, audience),
         "categories": _group_response_items(items),
         "unclassified_policy_coverages": unlinked_coverages,

@@ -1765,7 +1765,10 @@ async def capture(
                         coverage_status = _parse_coverage_status("\n\n".join(t for _, t in full_text_pages))
                         perf["coverage_status"] = time.perf_counter() - t0
                         if doc_type == "보장분석" and not coverage_status and not credit_summaries:
-                            warns.append("보장별 상세표를 찾지 못했습니다. 이 문서는 미지원 양식으로 자동 보장분석 저장을 하지 않습니다. 가입현황/계약별 담보는 검수 후 별도 확인하세요.")
+                            if policy_coverage_rows:
+                                warns.append("보험사 보장 요약표가 없습니다. 검수한 계약별 담보로 계산하며 보험사 원본 가입금액과 권장액은 확인할 수 없습니다.")
+                            else:
+                                warns.append("보장별 상세표를 찾지 못했습니다. 이 문서는 미지원 양식으로 자동 보장분석 저장을 하지 않습니다. 가입현황/계약별 담보는 검수 후 별도 확인하세요.")
                         consult_extra = coverage_status  # 구조화 리스트
                         cov_raw = _slice_section(doc_text, _GAP_START, _GAP_END, 3500)
                 else:

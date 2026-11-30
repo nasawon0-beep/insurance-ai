@@ -198,6 +198,7 @@ export function PolicyList({
             <Field label="보험사" value={p.insurer} width={100} onChange={(x) => onEdit(i, { insurer: x })} />
             <Field label="상품명" value={p.product_name} width={240} onChange={(x) => onEdit(i, { product_name: x })} />
             <Field label="증권번호" value={p.policy_number} width={120} onChange={(x) => onEdit(i, { policy_number: x })} />
+            {p.identity_review_required === true && !p.policy_number && <small>계약 연결 보류 · 증권번호 확인 후 선택</small>}
             <Field label={p.payment_cycle === "MONTHLY" ? "월보험료(원)" : p.payment_cycle === "YEARLY" ? "연보험료(원)" : p.payment_cycle === "SINGLE" ? "일시납 보험료(원)" : "보험료(원)"} value={p.premium_won} width={90} onChange={(x) => onEdit(i, { premium_won: x })} />
             <Field label="보험기간" value={p.insured_period} width={80} onChange={(x) => onEdit(i, { insured_period: x })} />
             <Field label="납입" value={p.payment_period} width={90} onChange={(x) => onEdit(i, { payment_period: x })} />

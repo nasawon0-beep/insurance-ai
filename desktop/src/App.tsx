@@ -39,7 +39,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { engineFetch, ensureLocalEngineRecovered, activateAccountWorkspace } from "./engine";
 import { formatLocalEngineNetworkError, isFetchNetworkError } from "./localEngineErrors";
 import { checkForUpdate, installUpdate, type UpdateCheck } from "./updater";
-import { isCoverageAnalysisDocument, isProposalDocument, selectReviewedPolicyCoverages } from "./coverageDocument";
+import { isCoverageAnalysisDocument, isProposalDocument, selectPolicyForImport, selectReviewedPolicyCoverages } from "./coverageDocument";
 
 type EngineStatus = {
   local_engine?: string;
@@ -420,7 +420,7 @@ function CapturePanel({
             rrn: it.fields?.rrn ?? "",
             action: it.match ? "merge" : "new",
             policies: pols,
-            policyChecked: pols.map((p) => !!(p.insurer || p.product_name)),
+            policyChecked: pols.map(selectPolicyForImport),
           };
         }),
       );
