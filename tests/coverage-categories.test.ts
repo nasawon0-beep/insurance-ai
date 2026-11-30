@@ -3,6 +3,13 @@ import test from "node:test";
 
 import { categoryOf, groupByCategory } from "../desktop/src/coverageCategories.ts";
 
+test("groups original report names without merging different coverage definitions", () => {
+  assert.equal(categoryOf("뇌산정특례대상 진단비"), "뇌혈관질환");
+  assert.equal(categoryOf("질병 간병인지원 입원일당"), "입원비(일당) · 치료비");
+  assert.equal(categoryOf("상해80%미만후유장해"), "사망 · 후유장해");
+  assert.equal(categoryOf("3대비급여실손"), "실손의료비");
+});
+
 test("categoryOf maps known names and falls back for unknown names", () => {
   assert.equal(categoryOf("일반암진단비"), "암");
   assert.equal(categoryOf("존재안하는이름"), "기타");

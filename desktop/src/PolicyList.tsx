@@ -197,7 +197,8 @@ export function PolicyList({
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flex: 1, alignItems: "flex-end" }}>
             <Field label="보험사" value={p.insurer} width={100} onChange={(x) => onEdit(i, { insurer: x })} />
             <Field label="상품명" value={p.product_name} width={240} onChange={(x) => onEdit(i, { product_name: x })} />
-            <Field label="월보험료(원)" value={p.premium_won} width={90} onChange={(x) => onEdit(i, { premium_won: x })} />
+            <Field label="증권번호" value={p.policy_number} width={120} onChange={(x) => onEdit(i, { policy_number: x })} />
+            <Field label={p.payment_cycle === "MONTHLY" ? "월보험료(원)" : p.payment_cycle === "YEARLY" ? "연보험료(원)" : p.payment_cycle === "SINGLE" ? "일시납 보험료(원)" : "보험료(원)"} value={p.premium_won} width={90} onChange={(x) => onEdit(i, { premium_won: x })} />
             <Field label="보험기간" value={p.insured_period} width={80} onChange={(x) => onEdit(i, { insured_period: x })} />
             <Field label="납입" value={p.payment_period} width={90} onChange={(x) => onEdit(i, { payment_period: x })} />
             <Field
@@ -323,7 +324,7 @@ export function CoverageTable({ rows }: { rows: CoverageRow[] }) {
                       {r.status}
                     </span>
                   </td>
-                  <td style={{ padding: "4px 8px", textAlign: "right", color: s.fg }}>{r.pct}%</td>
+                  <td style={{ padding: "4px 8px", textAlign: "right", color: s.fg }}>{r.pct == null || r.status === "확인필요" ? "—" : r.pct + "%"}</td>
                   <td style={{ padding: "4px 8px", textAlign: "right" }}>{r.current ?? "-"}</td>
                   <td style={{ padding: "4px 8px", textAlign: "right", color: "var(--color-text-secondary)" }}>{r.recommended ?? "-"}</td>
                 </tr>
@@ -559,6 +560,7 @@ export async function savePolicies(
           premium: prem > 0 ? prem : null,
           payment_cycle: (p.payment_cycle as string) || null,
           start_date: (p.issued_date as string) || null,
+          end_date: (p.end_date as string) || null,
           // 보험기간/납입기간은 정식 필드로도 보낸다 → 서버가 만기·납입종료일 자동 산출.
           // memo 크램(위 `memo`)은 하위호환용으로 유지.
           insured_period: (p.insured_period as string) || null,

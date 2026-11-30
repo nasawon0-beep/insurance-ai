@@ -8,6 +8,47 @@ from database.db import connect, init_schema
 from database import repo
 
 
+def test_report_summary_joins_only_matching_kb_goals_and_preserves_missing_amount(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from database.report_summary import read_report_summary, preview_row
+
+    def page(*tables):
+        return SimpleNamespace(extract_tables=lambda: tables)
+
+    total = [["암", "유사암", "300만", "-", "-", "-", "-"],
+             ["", "고액암", "-", "-", "-", "-", "-"]]
+    goals = [["암", "고액암", "1,000만", "-", "", "미가입"],
+             ["", "유사암", "500만", "300만", "", "부족"]]
+    pdf = SimpleNamespace(pages=[page(total), page(goals)])
+    monkeypatch.setattr("pdfplumber.open", lambda _: nullcontext(pdf))
+    rows = read_report_summary("fixture", [(1, "전체 보장현황 기준담보"), (2, "담보 진단")])
+    saved = coverage._normalize_observed_summary(rows)
+    assert [(r["standard_name"], r["amount"], r["recommended_amount"]) for r in saved] == [
+        ("유사암 진단비", 3000000, 5000000), ("고액암", None, 10000000)]
+    assert saved[1]["source_status"] == "미가입"
+    assert saved[1]["recommendation_page"] == 2
+    assert preview_row(rows[1])["status"] == "확인필요"
+    assert preview_row(rows[1])["shortage_amount"] is None
+    assert coverage._observed_summary_for_item({"coverage_name": "특정암 진단비"}, saved) is None
+
+
+def test_meritz_summary_uses_source_target_and_physical_page(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from database.report_summary import read_report_summary, preview_row
+
+    table = [["분류", "담보", "권장금액", "가입금액", "부족액", "진단", ""],
+             ["수술비", "상해수술비", "200만", "100만", "100만", "부족", ""]]
+    page = SimpleNamespace(extract_tables=lambda: [table])
+    monkeypatch.setattr("pdfplumber.open", lambda _: nullcontext(SimpleNamespace(pages=[None, page])))
+    rows = read_report_summary("fixture", [(1, "상품별 비교"), (2, "보장별 상세 내역 권장금액")])
+    assert len(rows) == 1
+    preview = preview_row(rows[0])
+    assert (preview["current_amount"], preview["recommended_amount"], preview["shortage_amount"]) == (1000000, 2000000, 1000000)
+    assert (preview["source_page"], preview["source_row"], preview["status"]) == (2, 1, "부족")
+
+
 def test_standard_mapping_keeps_distinct_surgery_and_brain_diagnoses():
     assert policy_coverages.normalize_standard_name("질병수술비") == "질병수술비"
     assert policy_coverages.normalize_standard_name("질병종수술") == "질병종수술"

@@ -59,6 +59,7 @@ from rag import index_parsed_doc
 from . import backup as _backup
 from . import coverage, family, policy_coverages, policy_qa, repo
 from .coverage_analysis_parser import parse_coverage_analysis
+from .report_summary import meritz_contract_list, preview_row, read_report_summary
 from .policy_coverages import DocumentType, classify_document_type, detect_candidate_pages
 from .proposal_parser import parse_proposal
 from . import export_data as _export
@@ -1233,8 +1234,8 @@ def _doc_consultation(doc_type: str, policies: list, extra_text, filename: Optio
     """보험 문서 → 상담 이력 1건. 채널 = 문서 종류. extra_text 는 담보 원문(str) 또는 보장현황(list)."""
     lines = [f"[{doc_type} 검토]"]
     if policies:
-        total = sum(int(p["premium_won"]) for p in policies if p.get("premium_won"))
-        lines.append(f"보유/제안 계약 {len(policies)}건" + (f" · 월 합계 {total:,}원" if total else ""))
+        total = sum(int(p["premium_won"]) for p in policies if p.get("premium_won") and p.get("payment_cycle") == "MONTHLY")
+        lines.append(f"보유/제안 계약 {len(policies)}건" + (f" · 월납 보험료 합계 {total:,}원" if total else ""))
         for p in policies[:20]:
             bits = [p.get("insurer"), p.get("product_name")]
             tail = " / ".join(
@@ -1603,6 +1604,7 @@ async def capture(
                 is_coverage_doc = doc_type_enum in coverage_doc_types or doc_type == "보장분석" or "보유계약리스트" in doc_text
                 coverage_analysis_review = None
                 credit_contracts: list[dict] = []
+                meritz_contracts = None
                 credit_summaries: list[dict] = []
                 if is_coverage_doc:
                     t0 = time.perf_counter()
@@ -1614,6 +1616,18 @@ async def capture(
                         tmp_pdf.write(data)
                         tmp_pdf.close()
                         try:
+                            credit_summaries = read_report_summary(tmp_pdf.name, full_text_pages)
+                            if any("전체계약리스트" in policy_coverages.compact(t) for _, t in full_text_pages):
+                                credit_contracts = policy_coverages.parse_credit_contracts_from_pdf(tmp_pdf.name)
+                            else:
+                                meritz_contracts = meritz_contract_list(tmp_pdf.name, full_text_pages)
+                                if meritz_contracts:
+                                    identities = set()
+                                    for policy in meritz_contracts:
+                                        identity = tuple(policy.get(k) for k in ("insurer", "product_name", "issued_date", "insured_period", "payment_period"))
+                                        if identity in identities:
+                                            warns.append(f"원본 {policy['source_page']}쪽 계약 목록에 같은 보험사·상품·가입일·기간이 반복됩니다. 증권번호가 같거나 비어 있으면 한 계약으로 저장합니다. 별도 계약이면 검수 시 증권번호를 입력하세요.")
+                                        identities.add(identity)
                             if doc_type_enum in coverage_doc_types:
                                 direct_ledger_rows, source_occurrence_rows = cast(
                                     tuple[list[dict], list[dict]],
@@ -1626,8 +1640,6 @@ async def capture(
                                 )
                                 if direct_ledger_rows:
                                     policy_coverage_rows = direct_ledger_rows
-                                    credit_contracts = policy_coverages.parse_credit_contracts_from_pdf(tmp_pdf.name)
-                                    credit_summaries = policy_coverages.parse_credit_summaries_from_pdf(tmp_pdf.name)
                                     detail_references = policy_coverages.parse_contract_detail_references_from_pdf(
                                         tmp_pdf.name, credit_contracts, direct_ledger_rows, source_hash=source_hash,
                                     )
@@ -1722,7 +1734,20 @@ async def capture(
                 coverage_summary_issued: Optional[str] = None
                 if is_coverage_doc:
                     is_short_summary = _has_short_form_summary_coverages(policy_coverage_rows)
-                    if is_short_summary:
+                    if credit_summaries:
+                        policies, policy_warnings = ((meritz_contracts, []) if meritz_contracts is not None
+                            else _coverage_document_policies(policy_coverage_rows, doc_text, credit_contracts))
+                        warns += policy_warnings
+                        coverage_status = [preview_row(row) for row in credit_summaries]
+                        for row in coverage_status:
+                            row["coverage_group"] = _DETAIL_COVERAGE_GROUPS.get(row["coverage_name"], row.get("source_group") or "기타")
+                        review = _coverage_review(doc_type, doc_text, coverage_status, policy_coverage_rows)
+                        review["detected_detail_pages"] = sorted({row["source_page"] for row in coverage_status})
+                        coverage_analysis_review.update(review)
+                        consult_extra = coverage_status
+                        cov_raw = None
+                        coverage_summary_issued = _short_form_issued_date(doc_text)
+                    elif is_short_summary:
                         coverage_summary_issued = _short_form_issued_date(doc_text)
                         policies = []
                         t0 = time.perf_counter()
@@ -1732,11 +1757,12 @@ async def capture(
                         cov_raw = _slice_section(doc_text, ("전체 보장현황", "전체보장현황"), ("상품별 가입담보상세", "가입담보상세", "보유계약리스트"), 3500)
                     else:
                         t0 = time.perf_counter()
-                        policies, policy_warnings = _coverage_document_policies(policy_coverage_rows, doc_text, credit_contracts)
+                        policies, policy_warnings = ((meritz_contracts, []) if meritz_contracts is not None
+                            else _coverage_document_policies(policy_coverage_rows, doc_text, credit_contracts))
                         warns += policy_warnings
                         perf["policy_parse"] = time.perf_counter() - t0
                         t0 = time.perf_counter()
-                        coverage_status = _parse_coverage_status(doc_text)
+                        coverage_status = _parse_coverage_status("\n\n".join(t for _, t in full_text_pages))
                         perf["coverage_status"] = time.perf_counter() - t0
                         if doc_type == "보장분석" and not coverage_status and not credit_summaries:
                             warns.append("보장별 상세표를 찾지 못했습니다. 이 문서는 미지원 양식으로 자동 보장분석 저장을 하지 않습니다. 가입현황/계약별 담보는 검수 후 별도 확인하세요.")
@@ -1815,7 +1841,7 @@ async def capture(
                 own_default = not (doc_type == "보장분석" or "보유계약리스트" in doc_text)
                 for _p in policies:
                     _p["is_own"] = own_default
-                    if credit_contracts:
+                    if credit_contracts or meritz_contracts is not None:
                         # Save source rows once through the top-level ledger.
                         # Product-prefix matching cannot identify same-product
                         # contracts; let the API retain ambiguous links for review.
@@ -1878,6 +1904,7 @@ async def capture(
                     ),
                     "policies": policies,
                     "coverage_status": coverage_status,
+                    "observed_summary": credit_summaries or coverage_status,
                     "policy_coverages": policy_coverage_rows,
                     "source_link_occurrences": source_occurrence_rows,
                     "coverage_review": (
@@ -2826,6 +2853,9 @@ def _persisted_observed_summary(
     profile_source_hash = str(_profile_object(run["profile_json"]).get("source_hash") or "")
     if source_hash and profile_source_hash and profile_source_hash != source_hash:
         return None, []
+    saved_report = _profile_object(run["profile_json"]).get("report_rows")
+    if isinstance(saved_report, list) and saved_report:
+        return str(run["id"]), saved_report
     rows = conn.execute(
         """SELECT coverage_name,observed_coverage_name,observed_current_amount,observed_amount_text,
                   observed_amount_status,observed_status,observed_source_page

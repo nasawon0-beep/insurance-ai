@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  CoverageTable,
   CoverageTableEditable,
   type CoverageRow,
   PolicyList,
@@ -678,6 +679,8 @@ export default function CustomersScreen({
         setPendingPolicies([]);
         setPolicyChecked([]);
         setPendingDocType(undefined);
+        setPendingCoverageReview(null);
+        setPendingSourceOccurrences([]);
         setPendingCoverage([]);
         setPendingConsult(null);
         setMode("edit");
@@ -768,6 +771,8 @@ export default function CustomersScreen({
     setPendingPolicies([]);
     setPolicyChecked([]);
     setPendingDocType(undefined);
+    setPendingCoverageReview(null);
+    setPendingSourceOccurrences([]);
     setPendingCoverage([]);
     setRegistrationFamilyDrafts([]);
     setRegistrationFamilyBatchKey(null);
@@ -894,7 +899,8 @@ export default function CustomersScreen({
     cid: string,
     docType?: string | null,
     ledgerCount = 0,
-    summaryRows: CoverageRow[] = pendingCoverage,
+    summaryRows: unknown[] = pendingCoverageReview?.observed_summary ?? pendingCoverage,
+    sourceHash: string | undefined = pendingCoverageReview?.source_hash,
   ) => {
     if (isProposalDocument(docType) || !isCoverageAnalysisDocument(docType)) return false;
     if (ledgerCount <= 0 && summaryRows.length === 0) {
@@ -906,7 +912,7 @@ export default function CustomersScreen({
         audience: "customer",
         force: true,
         source: "capture_pdf",
-        source_hash: pendingSourceOccurrences[0]?.source_hash,
+        source_hash: sourceHash,
         observed_summary: summaryRows,
       }),
     });
@@ -1131,15 +1137,20 @@ export default function CustomersScreen({
             ? { coverage_json: JSON.stringify(it.coverage_status) }
             : {}),
         });
+      } else if (it.source_hash) {
+        setPendingConsult(null);
       }
       setPendingDocType(it.doc_type);
-      if (it.policies?.length) {
-        setPendingPolicies(it.policies);
-        setPolicyChecked(it.policies.map((p: PolicyDraft) => !!(p.insurer || p.product_name)));
+      if (it.source_hash || it.policies?.length) {
+        const policies = it.policies ?? [];
+        setPendingPolicies(policies);
+        setPolicyChecked(policies.map((p: PolicyDraft) => !!(p.insurer || p.product_name)));
       }
-      if (it.coverage_status?.length) setPendingCoverage(it.coverage_status);
+      if (it.source_hash || it.coverage_status?.length) setPendingCoverage(it.coverage_status ?? []);
       setPendingCoverageReview({
         ...(it.coverage_review ?? {}),
+        source_hash: it.source_hash,
+        observed_summary: it.observed_summary?.some((r: { report_format?: string }) => r.report_format) ? it.observed_summary : undefined,
         coverages: selectReviewedPolicyCoverages(it),
       });
       setPendingSourceOccurrences(Array.isArray(it.source_link_occurrences) ? it.source_link_occurrences : []);
@@ -1256,8 +1267,9 @@ export default function CustomersScreen({
       const ledger = await saveCoverageLedgerFor(cid, row.doc_type, {
         coverage_review: row.coverage_review,
         policy_coverages: row.policy_coverages,
+        source_link_occurrences: row.source_link_occurrences,
       });
-      return recalculateCoverageIfNeeded(cid, row.doc_type, ledger.total, Array.isArray(row.coverage_status) ? row.coverage_status : []);
+      return recalculateCoverageIfNeeded(cid, row.doc_type, ledger.total, row.observed_summary ?? row.coverage_status ?? [], row.source_hash ?? "");
     };
     for (const row of bulkRows) {
       if (row.action === "skip") {
@@ -1947,7 +1959,7 @@ export default function CustomersScreen({
                 </div>
               </div>
             )}
-            {pendingCoverage.length > 0 && (
+            {pendingCoverageReview?.observed_summary ? <CoverageTable rows={pendingCoverage} /> : pendingCoverage.length > 0 && (
               <CoverageTableEditable
                 rows={pendingCoverage}
                 onCommit={(newRows) => {

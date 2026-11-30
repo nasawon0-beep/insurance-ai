@@ -1,0 +1,115 @@
+"""Read source totals and their assessment criteria from the same report."""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+
+import pdfplumber
+
+from .policy_coverages import compact, infer_amount_status, normalize_standard_name, parse_amount
+
+
+ASSESSMENTS = {"충분", "부족", "미가입", "적정", "확인필요"}
+# A similar catalogue label does not establish the same coverage or rate range.
+KB_DISTINCT = {
+    "상해80%미만후유장해", "질병80%미만후유장해", "장기요양간병비",
+    "간병인/간호간병상해일당", "간병인/간호간병질병일당", "고액암",
+    "벌금(대인/스쿨존/대물)", "가족/일상/자녀배상", "3대비급여실손",
+}
+
+
+def meritz_contract_list(path: str, pages: list[tuple[int, str]]) -> list[dict] | None:
+    """Return None for an absent list and an empty list for a verified empty table."""
+    candidates = [number for number, text in pages if "보유계약리스트" in compact(text)]
+    if not candidates:
+        return None
+    contracts = []
+    found = False
+    cycles = {"매월납": "MONTHLY", "월납": "MONTHLY", "년납": "YEARLY", "연납": "YEARLY", "일시납": "SINGLE"}
+    with pdfplumber.open(path) as pdf:
+        for number in candidates:
+            for ti, table in enumerate(pdf.pages[number - 1].extract_tables()):
+                if not table or table[0] != ["회사", "보장기간", "만기연령", "납입기간", "납입횟수", "보험료", "기납입보험료"]:
+                    continue
+                found = True
+                for ri, cells in enumerate(table[2:], 2):
+                    if len(cells) != 7:
+                        continue
+                    company, _, product = (cells[0] or "").partition("\n")
+                    dates = re.findall(r"\d{4}\.\d{2}\.\d{2}", cells[1] or "")
+                    if not company or not product or not dates:
+                        continue
+                    cycle, _, term = (cells[3] or "").partition("/")
+                    premium = re.fullmatch(r"([\d,]+)원", compact(cells[5]))
+                    contracts.append({
+                        "insurer": company.strip(), "product_name": "".join(product.splitlines()).strip(),
+                        "issued_date": dates[0].replace(".", "-"),
+                        "end_date": dates[1].replace(".", "-") if len(dates) > 1 and not dates[1].startswith("9999.") else None,
+                        "insured_period": cells[2] or None, "payment_period": term.strip() or None,
+                        "payment_cycle": cycles.get(cycle.strip()),
+                        "premium_won": int(premium[1].replace(",", "")) if premium else None,
+                        "source_page": number, "source_table": ti, "source_row": ri,
+                    })
+    return contracts if found else None
+
+
+def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
+    summary = []
+    goals = defaultdict(list)
+    with pdfplumber.open(path) as pdf:
+        for number, text in pages:
+            title = compact(text)
+            meritz = "보장별상세내역" in title and "권장금액" in title
+            kb_total = "전체보장현황" in title and "기준담보" in title
+            kb_goal = "진단현황" in title or "담보진단" in title
+            if not (meritz or kb_total or kb_goal):
+                continue
+            for ti, table in enumerate(pdf.pages[number - 1].extract_tables()):
+                meritz_table = meritz and any("권장금액" in cells and "가입금액" in cells for cells in table)
+                group = None
+                for ri, cells in enumerate(table):
+                    row = [" ".join((cell or "").split()) for cell in cells]
+                    if len(row) < 6 or not row[1]:
+                        continue
+                    raw = row[1]
+                    goal = status = None
+                    goal_page = None
+                    if meritz_table and row[5] in ASSESSMENTS:
+                        current, goal, status = row[3], row[2], row[5]
+                        goal_page = number
+                        standard = raw
+                    elif kb_total and len(row) == 7 and all(re.fullmatch(r"[\d,.억만천백십원+\-\s]*", c) for c in row[2:]):
+                        current = row[2]
+                        standard = raw if compact(raw) in KB_DISTINCT else normalize_standard_name(None, raw)
+                    elif kb_goal and len(row) in (6, 8):
+                        assessment = row[5] if len(row) == 6 else row[4]
+                        if assessment in ASSESSMENTS and parse_amount(row[2]) is not None:
+                            goals[compact(raw)].append((row[2], assessment, number))
+                        continue
+                    else:
+                        continue
+                    value = parse_amount(current)
+                    group = row[0] or group
+                    summary.append(dict(source_type="observed_summary", coverage_name=standard,
+                        source_coverage_name=raw, source_group=group, amount=value, amount_text=current,
+                        amount_status=infer_amount_status(value, current), recommended_amount_text=goal,
+                        recommended_amount=parse_amount(goal), source_status=status, source_page=number,
+                        source_table=ti, source_row=ri, recommendation_page=goal_page,
+                        report_format="메리츠" if meritz_table else "KB"))
+    for item in summary:
+        matches = goals.get(compact(item["source_coverage_name"]), [])
+        if item["report_format"] == "KB" and matches and len({(parse_amount(g), s) for g, s, _ in matches}) == 1:
+            goal, status, page = matches[0]
+            item.update(recommended_amount_text=goal, recommended_amount=parse_amount(goal),
+                        source_status=status, recommendation_page=page)
+    return summary
+
+
+def preview_row(item: dict) -> dict:
+    amount, goal = item["amount"], item["recommended_amount"]
+    known = amount is not None and item["amount_status"] in ("known", "explicit_zero")
+    status = item["source_status"] if known else "확인필요"
+    return {**item, "name": item["source_coverage_name"], "current": item["amount_text"] or None,
+            "recommended": item["recommended_amount_text"], "current_amount": amount,
+            "status": status or "확인필요", "pct": round(100 * amount / goal) if known and goal else None,
+            "shortage_amount": max(goal - amount, 0) if known and goal is not None else None}

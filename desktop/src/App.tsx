@@ -513,7 +513,8 @@ function CapturePanel({
           (sum: number, p: any) => sum + (Array.isArray(p.policy_coverages) ? p.policy_coverages.length : 0),
           0,
         );
-    const observedSummary = Array.isArray(row.coverage_review?.coverages) && row.coverage_review.coverages.length > 0
+    const observedSummary = Array.isArray(row.observed_summary) ? row.observed_summary
+      : Array.isArray(row.coverage_review?.coverages) && row.coverage_review.coverages.length > 0
       ? row.coverage_review.coverages
       : Array.isArray(row.coverage_status) ? row.coverage_status : [];
     const willSkip = savedCoverageCount <= 0 && extractedCoverageCount <= 0

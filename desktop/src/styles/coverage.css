@@ -1215,3 +1215,10 @@
     grid-column: 1 / -1;
   }
 }
+.report-coverage { margin: 0 0 1rem; }
+.report-coverage label, .report-coverage > span { display: inline-block; margin: .25rem .8rem .5rem 0; }
+.report-coverage select, .report-coverage input { max-width: 12rem; padding: .3rem; }
+.report-coverage-scroll { overflow-x: auto; max-height: 28rem; }
+.report-coverage table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .85rem; }
+.report-coverage th, .report-coverage td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--color-border-default); white-space: nowrap; }
+.report-coverage thead th { position: sticky; top: 0; background: var(--color-bg-surface, Canvas); }

@@ -831,6 +831,10 @@ def _observed_summary_for_item(item: dict[str, Any], observed: list[dict[str, An
     target = _compact(item["coverage_name"])
     for row in observed:
         raw_name = str(row.get("standard_name") or row.get("coverage_name") or "").strip()
+        if row.get("report_format"):
+            if _compact(raw_name) == target:
+                return row
+            continue
         if raw_name and _compact(normalize_coverage_name(raw_name)) == target:
             return row
     return None
@@ -880,12 +884,17 @@ def _build_items(
         key = f"{item['category_group']}::{item['coverage_name']}"
         evidence = evidence_by_key.get(key, [])
         amount_failed = amount_status in {"unknown", "partial_unknown", "unknown_dash", "unknown_blank", "parse_failed"}
+        source_goal = observed.get("recommended_amount") if observed else None
+        recommended = source_goal if type(source_goal) is int and source_goal >= 0 else item["recommended_amount"]
         calculated_status, gap, coverage_ratio, gap_ratio = _compute_status(
-            int(item["recommended_amount"]), current, amount_status != "no_evidence" or bool(evidence or matched_policy_ids), amount_failed
+            recommended, current, amount_status != "no_evidence" or bool(evidence or matched_policy_ids), amount_failed
         )
         status = observed_status if observed_status in {"충분", "부족", "미가입", "확인필요"} else calculated_status
+        if amount_failed or (profile.get("source") in {"capture_pdf", "customer_link_refresh", "source_occurrence_review"} and amount_status == "no_evidence"):
+            status = "확인필요"
         items.append({
             **item,
+            "recommended_amount": recommended,
             "status": status,
             "current_amount": current,
             "amount_status": amount_status,
@@ -951,7 +960,7 @@ def _build_items(
     for row, explanation in zip(items, explanations):
         row["customer_summary"] = (
             "원문 가입금액이 미기재되어 확인이 필요합니다."
-            if row.get("amount_status") in {"unknown", "partial_unknown"}
+            if row.get("amount_status") in {"unknown", "partial_unknown", "unknown_dash", "unknown_blank", "parse_failed"} or (row.get("amount_status") == "no_evidence" and row["status"] == "확인필요")
             else explanation
         )
     _emit_progress(
@@ -1119,7 +1128,11 @@ def analyze(
     step_started = time.perf_counter()
     doc_ids = repo.customer_document_ids(conn, customer_id)
     _emit_progress(customer_id, progress_callback, "documents_loaded", f"RAG 문서 목록 로드 완료 ({len(doc_ids)}개)", status="completed", elapsed_ms=int((time.perf_counter() - step_started) * 1000), doc_count=len(doc_ids), doc_ids=doc_ids)
-    profile = profile or {}
+    profile = dict(profile or {})
+    # Keep even report-only benefits, and keep each import's sources scoped to this run.
+    profile.pop("report_rows", None)
+    if observed_coverages:
+        profile["report_rows"] = observed_coverages
     items = _build_items(
         fallback_policies,
         doc_ids,
@@ -1314,6 +1327,7 @@ def get_analysis_response(
         "status": run["status"],
         "audience": audience,
         "catalog_version": run["catalog_version"],
+        "report_rows": json.loads(run["profile_json"] or "{}").get("report_rows", []),
         "summary": _response_summary(run, all_rows, items, audience),
         "categories": _group_response_items(items),
         "unclassified_policy_coverages": unlinked_coverages,
@@ -1440,7 +1454,10 @@ def _normalize_observed_summary(value: Any) -> list[dict[str, Any]]:
             page = int(page_raw) if page_raw is not None else None
         except (TypeError, ValueError):
             page = None
-        semantic_key = (_compact(name), page, amount, amount_status)
+        source_goal = raw.get("recommended_amount")
+        if type(source_goal) is not int or source_goal < 0:
+            source_goal = None
+        semantic_key = (_compact(source_name if raw.get("report_format") else name), page, amount, amount_status)
         if semantic_key in seen:
             continue
         seen.add(semantic_key)
@@ -1450,8 +1467,12 @@ def _normalize_observed_summary(value: Any) -> list[dict[str, Any]]:
             "insurer": "통합보장분석",
             "standard_name": name,
             "source_coverage_name": source_name,
+            "report_format": raw.get("report_format"),
+            "source_table": raw.get("source_table"),
+            "source_row": raw.get("source_row"),
+            "recommendation_page": raw.get("recommendation_page"),
             "source_status": str(raw.get("source_status") or raw.get("status") or "").strip() or None,
-            "recommended_amount": raw.get("recommended_amount"),
+            "recommended_amount": source_goal,
             "recommended_amount_text": raw.get("recommended_amount_text"),
             "rider_name": source_name,
             "amount": amount,

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import CoverageBadge from "./components/CoverageBadge";
 import { coverageAmountLabel } from "./coverageAmount";
+import { ReportCoverageTable, type ReportRow } from "./ReportCoverageTable";
 import "./styles/coverage.css";
 
 type AnalysisItem = {
@@ -75,6 +76,7 @@ export function filterCoverageCategories(
 
 type AnalysisSnapshot = {
   run_id: string;
+  report_rows?: ReportRow[];
   categories: AnalysisCategory[];
   unclassified_policy_coverages?: PolicyCoverageSnapshot[];
   unlinked_policy_coverages?: PolicyCoverageSnapshot[];
@@ -119,6 +121,7 @@ export type PolicyCoverageSnapshot = {
 };
 
 const UNCERTAIN_AMOUNT_STATUSES = new Set([
+  "no_evidence",
   "unknown",
   "partial_unknown",
   "unknown_dash",
@@ -224,6 +227,7 @@ export default function CoverageSourceSnapshot({
 
   return (
     <section className="coverage-user-analysis" data-run-id={analysis.run_id} aria-label="보장분석 결과">
+      <ReportCoverageTable key={analysis.run_id} rows={(analysis.report_rows ?? []).filter(r => r.report_format === "메리츠" || r.report_format === "KB")} />
       <div className="coverage-category-tabs" role="tablist" aria-label="보장 카테고리 선택">
         {COVERAGE_CATEGORY_TABS.map((category) => (
           <button
