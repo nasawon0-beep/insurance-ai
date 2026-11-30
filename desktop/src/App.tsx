@@ -501,7 +501,7 @@ function CapturePanel({
     });
 
     const docType = String(row.doc_type ?? "");
-    if (isProposalDocument(docType) || docType === "product_description") {
+    if (isProposalDocument(docType) || ["application", "청약서", "product_description", "상품설명서"].includes(docType)) {
       console.log("[보장분석 재계산] SKIP - 제안/참고 계약은 보유담보 합산 대상이 아님");
       setMsg("✅ 계약과 전체 담보를 검토 상태로 저장했습니다. 가입확정 전에는 보유보장에 합산되지 않습니다.");
       return false;
@@ -1259,11 +1259,11 @@ function CapturePanel({
               {row.action !== "skip" && row.coverage_review && (
                 <div style={{ margin: "8px 0", padding: "8px 10px", background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 6, maxWidth: 640, fontSize: 12 }}>
                   <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                    {row.doc_type === "proposal" ? "검수 화면 — 가입제안서 riders 검토 전용" : "검수 화면 — 보장분석/계약별 담보 분리 저장"}
+                    {isProposalDocument(row.doc_type) ? "가입제안서 검토" : row.doc_type === "application" ? "청약서 검토" : row.doc_type === "product_description" ? "상품설명서 검토" : "보장분석 검토"}
                   </div>
-                  {row.doc_type === "proposal" ? (
+                  {row.proposal_review || isProposalDocument(row.doc_type) ? (
                     <div>
-                      가입제안서 특약(riders) {row.proposal_review?.riders?.length ?? row.quick_coverages?.length ?? 0}건 · 보유담보(policy_coverages)에는 저장하지 않습니다.
+                      문서에서 읽은 담보 {row.proposal_review?.riders?.length ?? row.quick_coverages?.length ?? 0}건
                     </div>
                   ) : (
                     <>
@@ -1288,8 +1288,10 @@ function CapturePanel({
                     </details>
                   )}
                   <div style={{ color: "#9a3412", marginTop: 4 }}>
-                    {row.doc_type === "proposal"
-                      ? "검수 후 제안상태 계약과 전체 담보를 저장합니다. 가입확정 전에는 보유보장에 합산되지 않습니다."
+                    {isProposalDocument(row.doc_type)
+                      ? "제안 상태로 저장합니다. 내 계약으로 표시할지 아래에서 선택할 수 있습니다. 가입확정 후 선택한 담보가 현재 보장에 반영됩니다."
+                      : row.doc_type === "application"
+                        ? "청약서는 확인대기로 저장합니다. 실제 가입 여부는 계약에서 확인해 주세요."
                       : row.doc_type === "product_description"
                         ? "상품설명서 담보는 참고상태로 저장하며 고객 가입담보로 간주하지 않습니다."
                         : "검수 내용을 확인한 뒤 위의 [고객 등록 및 저장] 버튼을 누르면 고객 정보와 보장분석이 함께 저장됩니다."}

@@ -1013,6 +1013,8 @@ def test_capture_proposal_fills_contractor_and_premium(client, monkeypatch):
     assert it["policies"][0]["policyholder_name"] == "손유진"
     assert it["policies"][0]["premium_won"] == 61090
     assert it["policies"][0]["payment_cycle"] == "MONTHLY"
+    assert it["policies"][0]["document_status"] == "PROPOSED"
+    assert it["policies"][0]["is_own"] is True
     assert any("계약자" in w and "피보험자" in w for w in it["warnings"])
 
 

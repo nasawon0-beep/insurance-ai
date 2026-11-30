@@ -57,6 +57,7 @@ type Customer = {
   birth_date_estimated: boolean;
   first_registered_ym: string | null;
   own_policy_count?: number;
+  own_proposal_count?: number;
   created_at: string;
   updated_at: string;
 };
@@ -847,6 +848,7 @@ export default function CustomersScreen({
           <div className="customer-row-meta" style={{ fontSize: 12, color: "#888" }}>
             {c.phone || "-"}
             {c.active_policy_count > 0 && ` · 계약 ${c.active_policy_count}`}
+            {!!c.own_proposal_count && ` · 내 제안 ${c.own_proposal_count}건`}
           </div>
           {c.tags.length > 0 && (
             <div className="customer-row-tags" style={{ fontSize: 11, color: "#2563eb" }}>{c.tags.map((t) => `#${t}`).join(" ")}</div>

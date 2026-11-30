@@ -1012,9 +1012,21 @@ def _coverage_review(doc_type: str, doc_text: str, coverage_status: list, policy
         "supported": not unsupported,
     }
 
+_REVIEW_DOCUMENT_STATUS = {
+    DocumentType.PROPOSAL: "PROPOSED",
+    DocumentType.APPLICATION: "PENDING_REVIEW",
+    DocumentType.PRODUCT_DESCRIPTION: "REFERENCE",
+}
+_REVIEW_DOCUMENT_LABELS = {
+    "가입제안서": DocumentType.PROPOSAL,
+    "청약서": DocumentType.APPLICATION,
+    "상품설명서": DocumentType.PRODUCT_DESCRIPTION,
+}
+
 _DOCTYPE_KEYS = (
     ("보장분석", ("보장분석", "보유계약리스트", "간편보장분석", "보장현황", "전체 보장현황")),
-    ("가입제안서", ("가입제안서", "가입설계", "가입담보목록", "상품제안서", "상품설명서")),
+    ("가입제안서", ("가입제안서", "가입설계", "가입담보목록", "상품제안서")),
+    ("상품설명서", ("상품설명서", "상품요약서")),
     ("보험증권", ("보험증권", "증권번호")),
     ("청약서", ("청약서", "청약내용")),
 )
@@ -1027,6 +1039,9 @@ _DOCTYPE_PROPOSAL_RE = re.compile(
 
 def _doc_type(text: str, filename: Optional[str]) -> str:
     # 표지 앞 몇 페이지가 약관 보일러플레이트인 긴 제안서도 잡을 수 있게 넉넉히 스캔한다.
+    cover = policy_coverages.review_cover_type("\n".join(text.splitlines()[:25]))
+    if cover:
+        return next(label for label, kind in _REVIEW_DOCUMENT_LABELS.items() if kind == cover)
     hay = (text[:6000] + " " + (filename or ""))
     for label, keys in _DOCTYPE_KEYS:
         if any(k in hay for k in keys):
@@ -1441,7 +1456,7 @@ async def capture(
                     doc_type = _doc_type(doc_text, file.filename)
 
                 page_texts = [t for _, t in full_text_pages] or ([doc_text] if doc_text else [])
-                if doc_type_enum in {DocumentType.PROPOSAL, DocumentType.PRODUCT_DESCRIPTION}:
+                if doc_type_enum in _REVIEW_DOCUMENT_STATUS:
                     doc_text = "\n".join(page_texts).strip()
                 elif doc_type_enum == DocumentType.COVERAGE_ANALYSIS_SHORT:
                     doc_text = "\n".join(page_texts).strip()
@@ -1465,7 +1480,7 @@ async def capture(
                 raw_doc_text = doc_text
                 if ctx_prefix:
                     doc_text = ctx_prefix + doc_text
-                if doc_type_enum in {DocumentType.PROPOSAL, DocumentType.PRODUCT_DESCRIPTION}:
+                if doc_type_enum in _REVIEW_DOCUMENT_STATUS:
                     t0 = time.perf_counter()
                     tmp_pdf = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
                     try:
@@ -1517,10 +1532,12 @@ async def capture(
                         ],
                         "page_count": _doc_type_metadata.get("page_count"),
                     }
-                    document_status = "PROPOSED" if doc_type_enum == DocumentType.PROPOSAL else "REFERENCE"
+                    document_status = _REVIEW_DOCUMENT_STATUS[doc_type_enum]
                     warns.append(
-                        "제안 계약/담보로 저장되며 가입확정 전에는 보유보장·보험료·AI문의 합산에서 제외됩니다."
+                        "내 계약으로 기본 선택됩니다. 가입확정 전에는 제안 담보와 보험료가 보유보장에 합산되지 않습니다."
                         if document_status == "PROPOSED" else
+                        "청약서는 확인대기로 저장합니다. 가입확정 후 선택한 담보가 보유보장에 반영됩니다."
+                        if document_status == "PENDING_REVIEW" else
                         "상품설명서의 선택 가능한 담보입니다. 고객 가입담보로 추정하지 않고 참고 계약으로 저장합니다."
                     )
                     ledger_items = [
@@ -1561,7 +1578,7 @@ async def capture(
                         "source_hash": source_hash,
                         "source_document_type": doc_type_enum.value,
                         "insured_period": proposal_info.contract_period,
-                        "is_own": False,
+                        "is_own": doc_type_enum == DocumentType.PROPOSAL,
                         "policy_coverages": ledger_items,
                     }
                     item = {
@@ -1576,7 +1593,7 @@ async def capture(
                         "source_link_occurrences": [],
                         "coverage_review": review,
                         "coverages_text": "",
-                        "analysis_status": "proposal_review_ready" if document_status == "PROPOSED" else "reference_review_ready",
+                        "analysis_status": f"{doc_type_enum.value}_review_ready" if document_status != "REFERENCE" else "reference_review_ready",
                         "quick_contracts": [],
                         "quick_coverages": review["riders"],
                         "perf": {k: round(v, 3) for k, v in perf.items()},
@@ -1839,11 +1856,17 @@ async def capture(
                     for _p in policies:
                         _p.pop("insured_name", None)
 
-                # "내가 가입시킴" 플래그 기본값: 보장분석/보유계약리스트는 남의 계약 목록 → False,
-                # 가입제안서·보험증권·청약서·기타는 내가 진행하는 계약 → True.
-                own_default = not (doc_type == "보장분석" or "보유계약리스트" in doc_text)
+                # OCR/텍스트 경로에도 원본 문서의 확정 상태를 적용한다.
+                review_kind = _REVIEW_DOCUMENT_LABELS.get(doc_type)
+                if review_kind:
+                    for row in policy_coverage_rows:
+                        row.update(document_status=_REVIEW_DOCUMENT_STATUS[review_kind], source_type=review_kind.value)
+                own_default = not is_coverage_doc
                 for _p in policies:
                     _p["is_own"] = own_default
+                    if review_kind:
+                        _p.update(source_document_type=review_kind.value, document_status=_REVIEW_DOCUMENT_STATUS[review_kind],
+                                  source_hash=source_hash, is_own=review_kind == DocumentType.PROPOSAL)
                     if credit_contracts or meritz_contracts is not None:
                         _p["source_hash"] = source_hash
                         # Save source rows once through the top-level ledger.

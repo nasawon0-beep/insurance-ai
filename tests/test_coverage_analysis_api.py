@@ -31,6 +31,28 @@ def _make_customer(client):
     return r.json()
 
 
+def test_owned_proposal_is_visible_before_confirmation_without_active_coverage(client):
+    cid = _make_customer(client)["id"]
+    policy = client.post(f"/customers/{cid}/policies", json={
+        "product_name": "합성 제안 보험", "is_own": True,
+        "document_status": "PROPOSED", "source_document_type": "proposal",
+        "premium": 50000,
+    }).json()
+    def own_customers():
+        return client.get("/customers", params={"own": 1}).json()["customers"]
+
+    listed = next(row for row in own_customers() if row["id"] == cid)
+    assert listed["own_proposal_count"] == 1
+    assert listed["policy_count"] == listed["active_policy_count"] == listed["own_policy_count"] == 0
+    assert listed["effective_status"] != "가입"
+    detail = client.get(f"/customers/{cid}").json()
+    assert detail["policies"][0]["document_status"] == "PROPOSED"
+    assert detail["policies"][0]["is_own"] is True
+    edited = client.patch(f"/policies/{policy['id']}", json={"is_own": False})
+    assert edited.status_code == 200
+    assert all(row["id"] != cid for row in own_customers())
+
+
 def test_analysis_excludes_unconfirmed_and_unselected_policy_text_fallback(client, monkeypatch):
     from database import coverage
 

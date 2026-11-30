@@ -19,6 +19,7 @@ from .report_money import parse_amount, report_unit
 
 class DocumentType(Enum):
     PROPOSAL = "proposal"  # 가입제안서
+    APPLICATION = "application"  # 가입확인을 기다리는 청약서
     PRODUCT_DESCRIPTION = "product_description"  # 상품설명서/상품요약서(참고)
     COVERAGE_ANALYSIS_FULL = "coverage_analysis_full"  # M보장분석 전체
     COVERAGE_ANALYSIS_DETAIL_ONLY = "coverage_analysis_detail_only"  # 보장별 상세표만
@@ -39,6 +40,18 @@ class PageMarker(Enum):
     PROPOSAL_PREMIUM = "보험료"
     PROPOSAL_RIDERS = "특약명"
     PROPOSAL_COVERAGE = "가입금액"
+
+
+def review_cover_type(text: str) -> DocumentType | None:
+    for line in text.splitlines():
+        heading = compact(line).strip("|｜")
+        if heading in {"청약서", "보험계약청약서", "보험청약서"}:
+            return DocumentType.APPLICATION
+        if re.fullmatch(r"(?:.{0,35}님을위한)?(?:가입제안서|가입설계서|상품제안서)", heading):
+            return DocumentType.PROPOSAL
+        if re.fullmatch(r"(?:.{0,35}님을위한)?(?:상품설명서|상품요약서)", heading):
+            return DocumentType.PRODUCT_DESCRIPTION
+    return None
 
 
 def classify_document_type(pdf_path: str) -> tuple[DocumentType, dict]:
@@ -62,6 +75,16 @@ def classify_document_type(pdf_path: str) -> tuple[DocumentType, dict]:
             "page_count": page_count,
             "head_text_length": len(head_text),
         }
+
+        # 표지의 제목과 뒷장의 설명 문구를 구분한다.
+        cover = review_cover_type(page_texts[0]) if page_texts else None
+        if cover:
+            if cover == DocumentType.PROPOSAL:
+                amounts = compact(all_text)
+                metadata["has_proposal_table"] = "가입금액" in amounts and "보험료" in amounts
+            if cover == DocumentType.PRODUCT_DESCRIPTION:
+                metadata["reference_only"] = True
+            return cover, metadata
 
         # 가입제안서 키워드
         proposal_keywords = [

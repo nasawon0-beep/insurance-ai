@@ -348,6 +348,7 @@ def _enrich_customer(conn: sqlite3.Connection, pub: dict) -> dict:
     pub["policy_count"] = len(confirmed)
     pub["active_policy_count"] = sum(1 for r in confirmed if r["status"] == "ACTIVE")
     pub["own_policy_count"] = sum(1 for r in confirmed if r["is_own"])
+    pub["own_proposal_count"] = sum(1 for r in prows if r["is_own"] and r["document_status"] == "PROPOSED")
     pub["soonest_expiry"] = min(active_ends) if active_ends else None
 
     krows = conn.execute(
@@ -544,7 +545,7 @@ def list_customers(
     if status:
         items = [c for c in items if c.get("effective_status") == status]
     if own == 1:  # "내 계약만 보기": is_own 계약이 1건 이상인 고객만
-        items = [c for c in items if c.get("own_policy_count")]
+        items = [c for c in items if c["own_policy_count"] or c["own_proposal_count"]]
     if expiring_days is not None:
         cutoff = (date.today() + timedelta(days=expiring_days)).isoformat()
         items = [c for c in items if c["soonest_expiry"] and c["soonest_expiry"] <= cutoff]

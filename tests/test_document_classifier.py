@@ -1,9 +1,28 @@
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+import pytest
+
 from database.policy_coverages import (
     DocumentType,
     classify_document_type,
     detect_candidate_pages,
 )
 from pdf_fixture_resolver import private_pdf
+
+
+@pytest.mark.parametrize("cover,expected", [
+    ("가입 제안서", DocumentType.PROPOSAL),
+    ("고객님을 위한 가입제안서", DocumentType.PROPOSAL),
+    ("가상고객님을 위한 상품제안서", DocumentType.PROPOSAL),
+    ("청약서 |", DocumentType.APPLICATION),
+    ("상품설명서", DocumentType.PRODUCT_DESCRIPTION),
+    ("간편보장분석", DocumentType.COVERAGE_ANALYSIS_SHORT),
+])
+def test_titles_separate_proposals_from_nearby_document_types(monkeypatch, cover, expected):
+    page = SimpleNamespace(extract_text=lambda: cover + "\n보험가입금액 초회보험료\n가입제안서를 참고하세요.")
+    monkeypatch.setattr("pdfplumber.open", lambda _: nullcontext(SimpleNamespace(pages=[page])))
+    assert classify_document_type("fixture.pdf")[0] == expected
 
 
 def test_detects_credit_bureau_contract_ledger_by_structural_headers(monkeypatch):
