@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { groupByCategory } from "./coverageCategories";
 import { normalizeCoverageRows, parseCoverageJson, type CoverageRow } from "./coverageRows";
-import { describePolicySaveFailure, isAggregateSummaryPolicy } from "./coverageDocument";
+import { describePolicySaveFailure, hasOlderReportContracts, isAggregateSummaryPolicy } from "./coverageDocument";
 
 export { normalizeCoverageRows } from "./coverageRows";
 export type { CoverageRow } from "./coverageRows";
@@ -512,8 +512,10 @@ export async function savePolicies(
   let err: string | undefined;
   const failures: Array<{ index: number; label: string; error: string }> = [];
   let existingPolicies: any[] = [];
+  let loadedExistingPolicies = false;
   try {
     const detail = await api(`/customers/${cid}`, {});
+    loadedExistingPolicies = Array.isArray((detail as any)?.policies);
     existingPolicies = Array.isArray((detail as any)?.policies) ? (detail as any).policies : [];
   } catch {
     // 계약 목록 선조회 실패는 실제 저장 요청에서 오류를 표면화하도록 계속 진행한다.
@@ -539,6 +541,9 @@ export async function savePolicies(
       if (p.identity_review_required === true && !key(p.policy_number)) {
         throw new Error("계약/차량 식별을 확인할 수 없어 자동 계약 저장을 보류했습니다. 담보 원문은 별도 검토 대상으로 보존됩니다.");
       }
+      if (typeof p.source_row === "number" && p.source_hash && !loadedExistingPolicies) {
+        throw new Error("기존 계약 목록을 불러올 수 없어 중복 여부를 확인할 수 없습니다. 계약 등록을 다시 시도하세요.");
+      }
       // A source hash identifies a document, not an individual contract.
       // Several products, renewals or numbered contracts may share one PDF.
       const existing = existingPolicies.find((item) => (
@@ -551,6 +556,10 @@ export async function savePolicies(
         key(item.document_status ?? "CONFIRMED") === key(p.document_status ?? "CONFIRMED") &&
         (key(p.insurer) !== "" || key(p.product_name) !== "")
       ));
+      if (!existing && typeof p.source_row === "number" && !key(p.policy_number)
+        && hasOlderReportContracts(p.source_hash, existingPolicies)) {
+        throw new Error("같은 PDF로 등록한 기존 계약에 가입일이 없어 계약 추가를 보류했습니다. 별도 계약이면 증권번호를 입력하세요.");
+      }
       const created = existing ?? await api(`/customers/${cid}/policies`, {
         method: "POST",
         body: JSON.stringify({

@@ -30,6 +30,18 @@ export function selectPolicyForImport(policy: Record<string, unknown>): boolean 
     && (policy.identity_review_required !== true || Boolean(String(policy.policy_number ?? "").trim()));
 }
 
+type ExistingReportPolicy = {
+  start_date?: string | null;
+  source_hash?: string | null;
+  coverages?: { source_hash?: string | null }[];
+};
+
+export function hasOlderReportContracts(sourceHash: unknown, policies: ExistingReportPolicy[]): boolean {
+  if (typeof sourceHash !== "string" || !sourceHash) return false;
+  return policies.some(p => !p.start_date && !p.source_hash
+    && p.coverages?.some(coverage => coverage.source_hash === sourceHash));
+}
+
 export function isAggregateSummaryCoverage(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;

@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectPolicyForImport, selectReviewedPolicyCoverages} from '../desktop/src/coverageDocument.ts';
+import {hasOlderReportContracts, selectPolicyForImport, selectReviewedPolicyCoverages} from '../desktop/src/coverageDocument.ts';
+
+test('legacy undated contracts require evidence from the same report before holding a duplicate', () => {
+  const linked = [{start_date: null, coverages: [{source_hash: 'same-file'}]}];
+  assert.equal(hasOlderReportContracts('same-file', linked), true);
+  assert.equal(hasOlderReportContracts('new-file', linked), false);
+  assert.equal(hasOlderReportContracts('same-file', [{...linked[0], start_date: '2026-01-01'}]), false);
+});
 
 test('an unidentified vehicle stays in review while identified contracts can be saved', () => {
   const candidate = {insurer: '합성보험', identity_review_required: true};

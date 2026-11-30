@@ -1845,6 +1845,7 @@ async def capture(
                 for _p in policies:
                     _p["is_own"] = own_default
                     if credit_contracts or meritz_contracts is not None:
+                        _p["source_hash"] = source_hash
                         # Save source rows once through the top-level ledger.
                         # Product-prefix matching cannot identify same-product
                         # contracts; let the API retain ambiguous links for review.

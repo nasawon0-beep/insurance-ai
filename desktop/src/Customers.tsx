@@ -1262,7 +1262,9 @@ export default function CustomersScreen({
     const saveExtractedAnalysis = async (cid: string, row: any) => {
       if (Array.isArray(row.policies) && row.policies.length > 0) {
         const pol = await savePolicies(api, cid, row.policies, row.policies.map(selectPolicyForImport));
-        if (pol.failures.length > 0) throw new Error(`보험계약 저장 ${pol.failures.length}건 실패`);
+        if (pol.failures.length > 0) {
+          lastErr = pol.failures.map(f => f.label + " · " + f.error).join("\n");
+        }
       }
       const ledger = await saveCoverageLedgerFor(cid, row.doc_type, {
         coverage_review: row.coverage_review,
