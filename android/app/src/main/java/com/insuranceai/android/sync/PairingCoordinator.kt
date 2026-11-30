@@ -111,6 +111,12 @@ class PairingCoordinator(private val actions: PairingActions) {
         }
     }
 
+    fun resetAfterDisconnect() {
+        check(!mutableState.value.inFlight)
+        consumedCode = null
+        mutableState.value = PairingUiState(status = "새 PC 연결 대기")
+    }
+
     fun onCodeChanged(newCode: String) {
         val oldCode = consumedCode ?: return
         if (mutableState.value.requiresNewCode && newCode.isNotBlank() && newCode != oldCode) {

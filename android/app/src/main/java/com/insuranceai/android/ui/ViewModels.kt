@@ -181,7 +181,30 @@ class SyncViewModel(application: Application) : AndroidViewModel(application), S
     override val recoveryState = recoveryCoordinator.state
     override val conflictResolutionState = conflictResolutionCoordinator.state
     override val addressContinuityState = addressContinuityCoordinator.state
+    override val connectionChanging = MutableStateFlow(false)
+    override val detachedData = MutableStateFlow(repository.hasDetachedData())
     override val registered = MutableStateFlow(repository.isConnectionConfigured())
+
+    override fun disconnect(prepareNewPc: Boolean) = viewModelScope.launch {
+        if (connectionChanging.value || pairingState.value.inFlight || recoveryState.value.inFlight ||
+            addressContinuityState.value.inFlight || conflictResolutionState.value.inFlightIds.isNotEmpty()) return@launch
+        connectionChanging.value = true
+        try {
+            if (prepareNewPc) repository.prepareNewPc() else repository.disconnect()
+            pairingCoordinator.resetAfterDisconnect()
+            status.value = if (prepareNewPc) "새 PC의 QR을 스캔해 연결하세요" else "연결 해제됨 · 폰의 자료는 보관 중입니다"
+        } catch (error: Exception) {
+            status.value = "연결 변경을 완료하지 못했습니다. 다시 시도해 주세요 (${error.javaClass.simpleName})"
+        } finally {
+            registered.value = repository.isConnectionConfigured()
+            detachedData.value = repository.hasDetachedData()
+            registrationState.value = repository.connectionRegistrationState()
+            tlsBindingState.value = repository.tlsBindingState()
+            stagedRecoveryAvailable.value = repository.hasStagedRecovery()
+            connectionLabel.value = repository.connectionLabel()
+            connectionChanging.value = false
+        }
+    }
     override val registrationState = MutableStateFlow(repository.connectionRegistrationState())
     override val tlsBindingState = MutableStateFlow(repository.tlsBindingState())
     override val stagedRecoveryAvailable = MutableStateFlow(repository.hasStagedRecovery())
@@ -212,6 +235,7 @@ class SyncViewModel(application: Application) : AndroidViewModel(application), S
         code: String,
         requestAuthentication: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     ) = viewModelScope.launch {
+        if (connectionChanging.value || registered.value || detachedData.value) return@launch
         pairingCoordinator.pair(PairingRequest(endpoint, pin, code, "모아둠 Android")) {
             suspendCancellableCoroutine { continuation ->
                 requestAuthentication(

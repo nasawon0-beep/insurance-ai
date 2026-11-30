@@ -228,7 +228,30 @@ class SyncRepository(
         return failure
     }
 
-    override suspend fun pairAndSave(request: PairingRequest) {
+    fun hasDetachedData(): Boolean = settings.hasDetachedData()
+
+    suspend fun disconnect() = syncRunGate.run {
+        settings.disconnect()
+        recordBlocked("연결 해제됨 · 폰의 자료는 보관 중이며 자동 전송하지 않습니다")
+    }
+
+    suspend fun prepareNewPc() = syncRunGate.run {
+        // Durable fail-closed marker precedes DB work; retry is safe after a crash.
+        settings.disconnect()
+        database.withTransaction {
+            val db = database.openHelper.writableDatabase
+            listOf("sync_outbox", "sync_conflicts", "sync_tombstone_acks", "sync_state",
+                "family_relationships", "policy_coverages", "coverage_analysis_results",
+                "consultations", "policies", "customers").forEach { table ->
+                db.execSQL("DELETE FROM `$table`")
+            }
+        }
+        settings.clear()
+    }
+
+    override suspend fun pairAndSave(request: PairingRequest): Unit = syncRunGate.run {
+        check(!settings.isConfigured()) { "한 번에 PC 한 대만 연결할 수 있습니다. 기존 연결을 먼저 해제하세요" }
+        check(!settings.hasDetachedData()) { "새 PC 연결 전에 이전 PC 자료를 정리해 주세요" }
         val provisional = SyncConnection(request.endpoint.trimEnd('/'), request.certificatePin, "")
         val body = JSONObject().put("code", request.code).put("device_name", request.deviceName)
         val transport = client.postWithPeerIdentity(provisional, "/v1/pair", body, authenticated = false)
@@ -255,6 +278,7 @@ class SyncRepository(
         } catch (error: Throwable) {
             throw PairingLocalSaveException(error)
         }
+        Unit
     }
 
     override suspend fun verifyAndUpdateAddress(request: AddressContinuityRequest) = syncRunGate.run {
@@ -435,6 +459,7 @@ class SyncRepository(
         plan.unavailableReason?.let { throw ConflictResolutionUnavailableException(it) }
         val request = checkNotNull(plan.request)
         return syncRunGate.run {
+            check(settings.registrationState() == ConnectionRegistrationState.ACTIVE && settings.load() == connection) { "연결이 변경되었습니다. 현재 연결을 다시 확인하세요" }
             val response = authenticatedPost(
                 connection,
                 request.path,

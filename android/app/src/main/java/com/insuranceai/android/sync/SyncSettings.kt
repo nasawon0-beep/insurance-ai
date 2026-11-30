@@ -55,7 +55,22 @@ class SyncSettings(
         encryption.verifyAvailable()
     }
 
+    fun hasDetachedData(): Boolean = prefs.getString("detached_data") == "true"
+
+    /** One atomic commit: offline disconnect must not require decrypting an expired key. */
+    fun disconnect() {
+        check(prefs.putStrings(mapOf(
+            "detached_data" to "true",
+            "token_encrypted" to "",
+            "recovery_token_encrypted" to "",
+            "recovery_endpoint" to "",
+            "recovery_certificate_sha256" to "",
+        ))) { "connection disconnect commit failed" }
+        check(!isConfigured()) { "connection disconnect read-back failed" }
+    }
+
     fun isConfigured(): Boolean =
+        !hasDetachedData() &&
         !prefs.getString("endpoint").isNullOrBlank() &&
             !prefs.getString("certificate_sha256").isNullOrBlank() &&
             !prefs.getString("token_encrypted").isNullOrBlank()
@@ -70,6 +85,7 @@ class SyncSettings(
         pcInstanceId: String? = null,
         tlsIdentitySpkiSha256: String? = null,
     ) {
+        check(!hasDetachedData()) { "새 PC 연결 전에 이전 PC 자료를 정리해 주세요" }
         require(endpoint.startsWith("https://")) { "HTTPS endpoint required" }
         val normalizedEndpoint = endpoint.trimEnd('/')
         val pin = certificateSha256.lowercase().replace(":", "")
@@ -112,6 +128,7 @@ class SyncSettings(
     }
 
     fun load(): SyncConnection? {
+        if (!isConfigured()) return null
         val endpoint = prefs.getString("endpoint") ?: return null
         val pin = prefs.getString("certificate_sha256") ?: return null
         val encrypted = prefs.getString("token_encrypted") ?: return null

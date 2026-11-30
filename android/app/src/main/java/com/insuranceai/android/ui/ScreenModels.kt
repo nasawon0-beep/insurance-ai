@@ -56,6 +56,9 @@ interface SyncModel {
     val connectionLabel: StateFlow<String>
     val syncState: StateFlow<SyncStateEntity?>
     val pendingCount: StateFlow<Int>
+    val connectionChanging: StateFlow<Boolean>
+    val detachedData: StateFlow<Boolean>
+    fun disconnect(prepareNewPc: Boolean): Job
     fun pair(endpoint: String, pin: String, code: String, requestAuthentication: UiAuthenticate): Job
     fun recoverConnection(code: String, endpoint: String, pin: String, confirmedFromPc: Boolean, requestAuthentication: UiAuthenticate): Job
     fun onPairingCodeChanged(code: String)

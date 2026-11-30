@@ -1,10 +1,6 @@
 package com.insuranceai.android
 
-import android.app.Application
-import android.content.Context
 import androidx.test.runner.AndroidJUnitRunner
 
-class MoaDoomTestRunner : AndroidJUnitRunner() {
-    override fun newApplication(cl: ClassLoader, className: String, context: Context): Application =
-        super.newApplication(cl, Application::class.java.name, context)
-}
+/** Release UI tests launch the production Activity and Application on the QA emulator. */
+class MoaDoomTestRunner : AndroidJUnitRunner()
