@@ -1,3 +1,5 @@
+import desktopPackage from "../package.json" with { type: "json" };
+
 export let CONTROL_URL = "http://127.0.0.1:8790";
 export let LOCAL_ENGINE_URL = "http://127.0.0.1:8420";
 export let QA_MODE = false;
@@ -43,7 +45,7 @@ export async function initializeRuntimeProfile(): Promise<void> {
   QA_PROFILE_FINGERPRINT = profile.profileFingerprint;
 }
 
-export { version as APP_VERSION } from "../package.json";
+export const APP_VERSION = desktopPackage.version;
 
 export const TRIAL_DAYS = 14;
 export const REFRESH_INTERVAL_MS = 45_000;
