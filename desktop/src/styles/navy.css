@@ -147,12 +147,14 @@ a { color: var(--color-accent-text); }
 .coverage-tree-row--level1:hover,.coverage-tree-row--level2:hover,.coverage-tree-row--level3:hover { background: var(--color-bg-hover); }
 .coverage-shortage-text { color: var(--color-error); }
 .contract-policy-table { min-width: 1000px !important; }
-.contract-policy-table td:last-child button { margin: 3px 0; }
-.contract-policy-table th:nth-child(4),.contract-policy-table td:nth-child(4) { text-align: right; }
-.coverage-ledger-scroll { max-width: 100%; scrollbar-gutter: stable; }
-.coverage-ledger-table { min-width: 1380px; table-layout: fixed; }
-.coverage-ledger-table th,.coverage-ledger-table td { padding: 7px 8px !important; vertical-align: middle; }
-.coverage-ledger-status,.coverage-ledger-period { white-space: nowrap; }
+.contract-policy-table > tbody > tr > td:last-child:not([colspan]) button { margin: 3px 0; }
+.contract-policy-table > thead > tr > th:nth-child(4),.contract-policy-table > tbody > tr > td:nth-child(4) { text-align: right; }
+.coverage-ledger-scroll { max-width: 100%; }
+.coverage-ledger-table { min-width: 940px; table-layout: fixed; }
+.coverage-ledger-table th,.coverage-ledger-table td { padding: 5px 7px; vertical-align: middle; overflow-wrap: anywhere; }
+.coverage-ledger-table :is(th, td):first-child { text-align: center; }
+.coverage-ledger-table :is(th, td):is(:nth-child(4), :nth-child(5)) { text-align: right; }
+.coverage-ledger-status { display: inline-block; margin-inline-start: 6px; padding: 0 5px; border: 1px solid var(--color-border-default); border-radius: 4px; color: var(--color-text-secondary); white-space: nowrap; }
 .coverage-ledger-amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 button { box-shadow: none !important; }
 button[style*="background: var(--primary-600)"] { border-color: var(--primary-600) !important; }

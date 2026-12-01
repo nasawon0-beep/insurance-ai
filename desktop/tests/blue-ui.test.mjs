@@ -127,7 +127,7 @@ test('list column is 286px and sidebar is slim, per the approved layout', () => 
 
 test('cards, table headers and status chips follow the approved component style', () => {
   assert.match(block('.card,\n.coverage-group-card,\n.coverage-summary-card'), /border-radius:\s*var\(--moa-radius\)/);
-  assert.match(css, /\.contract-policy-table th\s*\{[^}]*background:\s*var\(--moa-subtle\)/);
+  assert.match(css, /\.contract-policy-table > thead > tr > th\s*\{[^}]*background:\s*var\(--moa-subtle\)/);
   assert.match(css, /\.badge-success[^{]*\{[^}]*var\(--moa-mint\)/);
 });
 

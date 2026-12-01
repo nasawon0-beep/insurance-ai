@@ -2577,21 +2577,19 @@ function PoliciesSection({
                     <div className="coverage-ledger-scroll" style={{ overflowX: "auto", marginBottom: 10 }}>
                       <table className="coverage-ledger-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: 12 }}>
                         <colgroup>
-                          <col style={{ width: 88 }} />
-                          <col style={{ width: 92 }} />
-                          <col style={{ width: 270 }} />
-                          <col style={{ width: 160 }} />
-                          <col style={{ width: 110 }} />
-                          <col style={{ width: 110 }} />
-                          <col style={{ width: 220 }} />
-                          <col style={{ width: 110 }} />
+                          <col style={{ width: 52 }} />
+                          <col />
+                          <col style={{ width: 134 }} />
                           <col style={{ width: 90 }} />
-                          <col style={{ width: 130 }} />
+                          <col style={{ width: 84 }} />
+                          <col style={{ width: 164 }} />
+                          <col style={{ width: 80 }} />
+                          <col style={{ width: 60 }} />
+                          <col style={{ width: 96 }} />
                         </colgroup>
                         <thead>
                           <tr style={{ textAlign: "left", borderBottom: "1px solid var(--color-border-default)" }}>
-                            <th style={{ padding: 5 }}>실제 가입 선택</th>
-                            <th style={{ padding: 5 }}>행 상태</th>
+                            <th scope="col" aria-label="실제 가입 선택">선택</th>
                             <th style={{ padding: 5 }}>회사 담보명</th>
                             <th style={{ padding: 5 }}>표준명/신정원 담보명</th>
                             <th style={{ padding: 5 }}>가입금액</th>
@@ -2617,8 +2615,12 @@ function PoliciesSection({
                                   })}
                                 />
                               </td>
-                              <td className="coverage-ledger-status" style={{ padding: 5 }}>{c.document_status === "CONFIRMED" ? "가입확정" : c.document_status === "PROPOSED" ? "제안" : c.document_status === "PENDING_REVIEW" ? "확인대기" : "참고"}</td>
-                              <td style={{ padding: 5 }}>{c.rider_name || "-"}</td>
+                              <td>
+                                {c.rider_name || "-"}
+                                {c.document_status !== "CONFIRMED" && (
+                                  <small className="coverage-ledger-status">{c.document_status === "PROPOSED" ? "제안" : c.document_status === "PENDING_REVIEW" ? "확인대기" : "참고"}</small>
+                                )}
+                              </td>
                               <td style={{ padding: 5 }}>{c.standard_name || "-"}</td>
                               <td className="coverage-ledger-amount" style={{ padding: 5 }}>{c.amount_text || (c.amount != null ? c.amount.toLocaleString() : "-")}</td>
                               <td className="coverage-ledger-amount" style={{ padding: 5 }}>{c.rider_premium_text || (c.rider_premium != null ? c.rider_premium.toLocaleString() : "-")}</td>
@@ -2635,15 +2637,20 @@ function PoliciesSection({
                   return (
                     <tr key={`${p.id}-coverages`} style={{ background: "var(--color-bg-surface)" }}>
                       <td colSpan={7} style={{ padding: 10 }}>
-                        <div style={{ fontWeight: 700, marginBottom: 6 }}>가입 담보 원장 {confirmedCoverages.length}건</div>
-                        {renderCoverageTable(confirmedCoverages)}
-                        <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                          문서 참고행 원장 {referenceCoverages.length}건
-                          <span style={{ fontWeight: 400, color: "#9a3412", marginLeft: 8 }}>
-                            설명·예시·선택특약이 섞일 수 있으며 자동으로 가입담보가 아닙니다.
-                          </span>
-                        </div>
-                        {renderCoverageTable(referenceCoverages)}
+                        {confirmedCoverages.length > 0 && <>
+                          <div style={{ fontWeight: 700, marginBottom: 6 }}>가입 담보 원장 {confirmedCoverages.length}건</div>
+                          {renderCoverageTable(confirmedCoverages)}
+                        </>}
+                        {referenceCoverages.length > 0 && <>
+                          <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                            문서 참고행 원장 {referenceCoverages.length}건
+                            <span style={{ fontWeight: 400, color: "var(--color-text-secondary)", marginLeft: 8 }}>
+                              설명·예시·선택특약이 섞일 수 있으며 자동으로 가입담보가 아닙니다.
+                            </span>
+                          </div>
+                          {renderCoverageTable(referenceCoverages)}
+                        </>}
+                        {!p.coverages?.length && <span>표시할 담보가 없습니다.</span>}
                       </td>
                     </tr>
                   );

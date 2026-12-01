@@ -56,7 +56,10 @@ test("customer detail header is non-sticky and ledger has balanced fixed columns
   assert.doesNotMatch(header, /position:\s*"sticky"|top:\s*40/);
   assert.match(css, /\.customer-detail-header \{ position: relative/);
   assert.match(customers, /className="coverage-ledger-table"[\s\S]*<colgroup>/);
-  assert.match(css, /\.coverage-ledger-table \{ min-width: 1380px; table-layout: fixed; \}/);
-  assert.match(css, /\.coverage-ledger-status,.coverage-ledger-period \{ white-space: nowrap; \}/);
+  assert.match(css, /\.coverage-ledger-table \{ min-width: 940px; table-layout: fixed; \}/);
+  assert.doesNotMatch(customers, />행 상태<\/th>/);
+  assert.match(customers, /c\.document_status !== "CONFIRMED" && \(\s*<small className="coverage-ledger-status"/);
+  const blue = read("desktop/src/styles/blue.css");
+  assert.doesNotMatch(blue, /\.contract-policy-table\s+col:nth-child/);
   assert.match(css, /\.coverage-ledger-amount \{ text-align: right;/);
 });

@@ -200,25 +200,24 @@ th { background: var(--moa-subtle); color: var(--color-text-secondary); font-wei
 
 /* contracts */
 .contract-policy-table { border: 1px solid var(--color-border-default) !important; border-radius: var(--moa-radius); border-collapse: separate !important; border-spacing: 0; font-size: 14px !important; }
-.contract-policy-table th:first-child { border-top-left-radius: var(--moa-radius); }
-.contract-policy-table th:last-child { border-top-right-radius: var(--moa-radius); }
-.contract-policy-table th { background: var(--moa-subtle); color: var(--color-text-secondary); font-size: 13px; padding: 12px 10px !important; border-right: 0 !important; border-bottom: 1px solid var(--color-border-default) !important; }
-.contract-policy-table td { padding: 12px 10px !important; border-right: 0 !important; border-bottom: 1px solid var(--color-border-default) !important; }
-.contract-policy-table tbody tr:hover td { background: var(--moa-subtle); }
+.contract-policy-table > thead > tr > th:first-child { border-top-left-radius: var(--moa-radius); }
+.contract-policy-table > thead > tr > th:last-child { border-top-right-radius: var(--moa-radius); }
+.contract-policy-table > thead > tr > th { background: var(--moa-subtle); color: var(--color-text-secondary); font-size: 13px; padding: 12px 10px !important; border-right: 0 !important; border-bottom: 1px solid var(--color-border-default) !important; }
+.contract-policy-table > tbody > tr > td { padding: 12px 10px !important; border-right: 0 !important; border-bottom: 1px solid var(--color-border-default) !important; }
+.contract-policy-table > tbody > tr:hover > td:not([colspan]) { background: var(--moa-subtle); }
 /* Keep the row actions reachable when the table needs horizontal scrolling (e.g. 150% Windows scaling). */
-.contract-policy-table th:last-child, .contract-policy-table td:last-child { position: sticky; right: 0; box-shadow: -1px 0 0 var(--color-border-default); }
-.contract-policy-table td:last-child { background: var(--color-bg-surface); }
-.contract-policy-table tbody tr:hover td:last-child { background: var(--moa-subtle); }
+.contract-policy-table > thead > tr > th:last-child, .contract-policy-table > tbody > tr > td:last-child:not([colspan]) { position: sticky; right: 0; box-shadow: -1px 0 0 var(--color-border-default); }
+.contract-policy-table > tbody > tr > td:last-child { background: var(--color-bg-surface); }
 .contract-policy-table { min-width: 740px !important; }
-.contract-policy-table col:nth-child(1) { width: 88px !important; }
-.contract-policy-table col:nth-child(2) { width: auto !important; min-width: 130px !important; }
-.contract-policy-table col:nth-child(3) { width: 92px !important; }
-.contract-policy-table col:nth-child(4) { width: 84px !important; }
-.contract-policy-table col:nth-child(5) { width: 100px !important; }
-.contract-policy-table col:nth-child(6) { width: 64px !important; }
-.contract-policy-table col:nth-child(7) { width: 176px !important; }
-.contract-policy-table td:nth-child(2), .contract-policy-table td:nth-child(5) { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere; }
-.contract-policy-table td:last-child button { display: inline-block; min-height: 32px; margin: 2px 6px 2px 0 !important; padding: 4px 10px; font-size: 13px; }
+.contract-policy-table > colgroup > col:nth-child(1) { width: 88px !important; }
+.contract-policy-table > colgroup > col:nth-child(2) { width: auto !important; min-width: 130px !important; }
+.contract-policy-table > colgroup > col:nth-child(3) { width: 92px !important; }
+.contract-policy-table > colgroup > col:nth-child(4) { width: 84px !important; }
+.contract-policy-table > colgroup > col:nth-child(5) { width: 100px !important; }
+.contract-policy-table > colgroup > col:nth-child(6) { width: 64px !important; }
+.contract-policy-table > colgroup > col:nth-child(7) { width: 176px !important; }
+.contract-policy-table > tbody > tr > :is(td:nth-child(2), td:nth-child(5)) { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere; }
+.contract-policy-table > tbody > tr > td:last-child:not([colspan]) button { display: inline-block; min-height: 32px; margin: 2px 6px 2px 0 !important; padding: 4px 10px; font-size: 13px; }
 
 /* ---------- data analysis (자료분석) ---------- */
 .data-analysis {
