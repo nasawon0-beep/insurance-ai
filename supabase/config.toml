@@ -1,0 +1,6 @@
+project_id = "moadoom-billing-runtime"
+
+[functions.moadoom-billing]
+# Auth is checked explicitly with Supabase Auth getUser in the handler.
+# Only the worker route accepts a separate server-to-server token.
+verify_jwt = false
