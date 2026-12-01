@@ -6,7 +6,8 @@ review in the merchant dashboard. Live charging is intentionally closed.
 ## Deployed scope
 
 - Additive migrations `20261201000000_billing_runtime.sql` and
-  `20261201010000_billing_refund_operator.sql` on project `fhdushntttxbfwkxylhz`.
+  `20261201010000_billing_refund_operator.sql` and
+  `20261201020000_billing_renewal_pause.sql` on project `fhdushntttxbfwkxylhz`.
 - `moadoom-billing` Edge function; it verifies the user's JWT with Auth, requires
   email confirmation, checks the test-account allowlist, and binds the callback
   to a server-generated checkout/customer and a consent version.
@@ -48,7 +49,7 @@ This was server-to-server testing; it is not proof of a completed SDK UI callbac
 or a real card transaction. Final browser access failed with Windows permission
 error `GetCursorPos / 0x80070005`; finish the full UI flow when access is restored.
 
-Local tests: 12 runtime PostgreSQL scenarios, 13 existing billing-management
+Local tests: 13 runtime PostgreSQL scenarios, 13 existing billing-management
 PostgreSQL tests, 9 runtime Node tests, 18 site billing JS tests and 17 site Python
 tests. After the operator migration, relevant permission/paid/refund PostgreSQL
 scenarios were rerun (3 passed). See local operational evidence, never credentials.

@@ -138,3 +138,12 @@ def test_test_retention_only_after_key_revoked(db):
     assert call(db,'moadoom_pay_cleanup')==0
     sql(db,'update moadoom_pay_contracts set billing_cipher=null')
     assert call(db,'moadoom_pay_cleanup')==1
+
+def test_pausing_renewals_blocks_already_queued_new_charge(db):
+    a=user(db);paid(db,a,when='now()')
+    sql(db,"update moadoom_pay_contracts set period_end=now()-interval '1 minute' where user_id=%s",(a,))
+    call(db,'moadoom_pay_schedule',m='test')
+    j=sql(db,"select id from moadoom_pay_jobs where kind='charge' and state='ready'")[0][0]
+    sql(db,"update moadoom_pay_config set renewals_enabled=false where mode='test'")
+    assert call(db,'moadoom_pay_claim',jid=j) is None
+    assert sql(db,'select count(*) from moadoom_pay_ledger')[0][0]==1

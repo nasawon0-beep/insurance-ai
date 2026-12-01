@@ -136,7 +136,7 @@ begin
  select * into c from public.moadoom_pay_contracts where id=cid for update;
  select * into j from public.moadoom_pay_jobs where id=jid for update;
  if not found or j.state in ('done','failed','canceled') or j.next_at>now() or j.lease_until>now() then return null; end if;
- if j.kind in ('issue','charge') and j.first_attempt_at is null and (c.canceled_at is not null or c.user_id is null or not exists(select 1 from public.moadoom_pay_config where mode=c.mode and enabled)) then
+ if j.kind in ('issue','charge') and j.first_attempt_at is null and (c.canceled_at is not null or c.user_id is null or not exists(select 1 from public.moadoom_pay_config where mode=c.mode and enabled) or (j.kind='charge' and coalesce((j.payload->>'cycle')::integer,0)>0 and not exists(select 1 from public.moadoom_pay_config where mode=c.mode and renewals_enabled))) then
    update public.moadoom_pay_jobs set state='canceled',secret_cipher=null where id=j.id; return null;
  end if;
  if j.first_attempt_at<now()-interval '14 days' then
