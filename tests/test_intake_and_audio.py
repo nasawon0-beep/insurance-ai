@@ -671,7 +671,7 @@ def test_capture_proposal_contractor_differs_from_insured(client, monkeypatch):
 
 
 def test_capture_bojang_analysis_multi_policy(client, monkeypatch):
-    """보장분석서 → 여러 건의 보유계약 + 마스킹된 이름은 파일명에서 복구 + 가짜 주민번호 제거."""
+    """보유계약 여러 건을 읽더라도 고객명과 맞지 않는 설계사 이름은 입력하지 않는다."""
     doc = (
         "나*원 고객님을 위한 간편보장분석\n남 36세 · 1992.05.15 · 상령일 08월01일\n"
         "보장현황 미가입 부족 충분\n"
@@ -704,7 +704,8 @@ def test_capture_bojang_analysis_multi_policy(client, monkeypatch):
     ).json()
     it = b["items"][0]
     assert it["doc_type"] == "보장분석"
-    assert it["fields"]["name"] == "이영희"       # 파일명에서 복구
+    assert it["fields"]["name"] is None
+    assert any("직접 입력" in w for w in it["warnings"])
     assert it["fields"]["rrn"] is None            # 9자리 → 가짜로 보고 제거
     assert it["fields"]["birth_date"] == "1992-05-15"
     assert len(it["policies"]) == 2
@@ -722,7 +723,7 @@ def test_capture_bojang_analysis_multi_policy(client, monkeypatch):
     # 보장현황 표가 상담이력에 구조화(JSON)로 저장되어, 고객 상세에서 표로 다시 볼 수 있다
     import json as _json
     assert _json.loads(k["coverage_json"])[0]["name"] == "질병사망"
-    cid = client.post("/customers", json={"name": it["fields"]["name"]}).json()["id"]
+    cid = client.post("/customers", json={"name": "나가원"}).json()["id"]  # 검수자가 확인한 고객명
     client.post(f"/customers/{cid}/consultations", json=k)
     saved = client.get(f"/customers/{cid}").json()["consultations"][0]
     assert _json.loads(saved["coverage_json"])[1]["name"] == "일반암 진단비"
@@ -747,6 +748,18 @@ def test_capture_bojang_analysis_customer_info_from_page3(client, monkeypatch):
     assert it["fields"]["name"] == "최지환"
     assert it["fields"]["birth_date"] == "2004-10-22"
     assert it["fields"]["gender"] == "M"
+
+
+@pytest.mark.parametrize(("body", "filename", "expected"), [
+    ("강*솔 고객님을 위한 간편보장분석\n보험현황 고객님,", "강바솔님.pdf", "강바솔"),
+    ("강*솔 고객님을 위한 간편보장분석\n컨설턴트 강바솔", "강바솔님.pdf", None),
+    ("강*솔 고객님을 위한 간편보장분석", "박바솔님.pdf", None),
+    ("*** 고객님을 위한 간편보장분석", "강바솔님.pdf", None),
+    ("강바솔 님의 건강을 위한 보장분석", "보장분석.pdf", "강바솔"),
+    ("강*솔 고객님을 위한 간편보장분석\n김나솔 님의 건강을 위한", "강바솔님.pdf", None),
+])
+def test_report_name_uses_identifying_headings(body, filename, expected):
+    assert _router_mod._coverage_customer_name(body, filename) == expected
 
 
 def test_bojang_analysis_without_detail_table_is_review_only(client, monkeypatch):

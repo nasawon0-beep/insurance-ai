@@ -2,9 +2,12 @@
 // Geometry follows the approved click-through design (24x24 viewBox, 1.8px round strokes).
 import type { ReactElement } from "react";
 
-export type NavIconName = "home" | "customers" | "data" | "coverage" | "assistant" | "diagnostics";
+export type NavIconName = "home" | "customers" | "data" | "coverage" | "assistant" | "diagnostics" | "profile" | "chat" | "history";
 
 const PATHS: Record<NavIconName, ReactElement> = {
+  profile: <><circle cx="12" cy="8" r="3.5" /><path d="M4 21v-2a8 6 0 0 1 16 0v2" /></>,
+  chat: <path d="M4 4h16v12H9l-5 4ZM8 8h8M8 12h5" />,
+  history: <><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2" /></>,
   home: <path d="m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9" />,
   customers: (
     <>

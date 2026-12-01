@@ -585,6 +585,10 @@ function CapturePanel({
   };
 
   const run = async () => {
+    if (rows.some(row => row.action === "new" && !row.name?.trim())) {
+      setErr("신규 고객의 이름을 확인해 입력하거나 해당 행을 건너뛰세요.");
+      return;
+    }
     batchRef.current = crypto.randomUUID().replace(/-/g, "");
     setErr(null);
     setMsg(null);
@@ -648,7 +652,7 @@ function CapturePanel({
           res.merged++;
         } else {
           const payload: Record<string, unknown> = {
-            name: row.name?.trim() || f.name || "이름미상",
+            name: row.name.trim(),
             phone: row.phone?.trim() || null,
             birth_date: f.birth_date || null,
             gender: f.gender || null,

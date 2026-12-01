@@ -10,7 +10,7 @@ import {
 } from "./PolicyList";
 
 import FamilyRelationships from "./FamilyRelationships";
-import { NavIcon } from "./components/MoaBrand";
+import { NavIcon, type NavIconName } from "./components/MoaBrand";
 import NewCustomerFamilyRelationships from "./NewCustomerFamilyRelationships";
 import {
   createFamilyBatchIdempotencyKey,
@@ -1246,6 +1246,10 @@ export default function CustomersScreen({
     setBulkRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   const runBulk = async () => {
+    if (bulkRows.some(row => row.action === "new" && !row.name?.trim())) {
+      setError("신규 고객의 이름을 확인해 입력하거나 해당 행을 건너뛰세요.");
+      return;
+    }
     setError(null);
     setNotice(null);
     setBulkBusy(true);
@@ -1304,7 +1308,7 @@ export default function CustomersScreen({
           res.merged++;
         } else {
           const payload: Record<string, unknown> = {
-            name: row.name?.trim() || f.name || "이름미상",
+            name: row.name.trim(),
             phone: row.phone?.trim() || null,
             birth_date: f.birth_date || null,
             gender: f.gender || null,
@@ -1672,14 +1676,35 @@ export default function CustomersScreen({
                   </span>
                 )}
               </div>
+              </div>
               {mode === "edit" && detail && (
-                <div className="customer-shortcuts" aria-label="고객 업무 바로가기">
-                  <button type="button" className="customer-shortcut" onClick={() => setActiveTab("policies")}><NavIcon name="data" /><strong>계약현황</strong><small>{detail.policies.length}건</small></button>
-                  <button type="button" className="customer-shortcut" onClick={() => setActiveTab("coverage")}><NavIcon name="coverage" /><strong>보장분석</strong><small>가입 담보 보기</small></button>
-                  <button type="button" className="customer-shortcut" onClick={() => setActiveTab("consultations")}><NavIcon name="customers" /><strong>상담이력</strong><small>{detail.consultations.length}건</small></button>
+                <div role="tablist" aria-label="고객 상세 메뉴" className="customers-detail-tabs">
+                  {([
+                    ["basic", "기본정보", "profile", null],
+                    ["policies", "계약현황", "data", detail.policies.length],
+                    ["coverage", "보장분석", "coverage", null],
+                    ["consultations", "상담이력", "chat", detail.consultations.length],
+                    ["ask", "약관질문", "assistant", null],
+                    ["audit", "변경이력", "history", null],
+                  ] satisfies [DetailTab, string, NavIconName, number | null][]).map(([tab, label, icon, count]) => (
+                    <button key={tab} type="button" role="tab" id={`tab-${tab}`} aria-controls={`panel-${tab}`}
+                      aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
+                      onClick={() => setActiveTab(tab)}
+                      onKeyDown={event => {
+                        const tabs = Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+                        const i = tabs.indexOf(event.currentTarget);
+                        const next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length,
+                          Home: 0, End: tabs.length - 1 }[event.key];
+                        if (next === undefined) return;
+                        event.preventDefault();
+                        tabs[next].focus();
+                        tabs[next].click();
+                      }}>
+                      <NavIcon name={icon} /><span>{label}</span>{count !== null && <small>{count}건</small>}
+                    </button>
+                  ))}
                 </div>
               )}
-              </div>
               {mode === "edit" && detail && kpi && (
                 <div className="customer-kpi" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "2px 12px", fontSize: 12, color: "#555", width: "100%" }}>
                   <span className="customer-kpi-item"><span className="customer-kpi-label">전화</span><b style={{ color: "#333" }}>{detail.phone || "-"}</b></span>
@@ -1688,6 +1713,9 @@ export default function CustomersScreen({
                   <span className="customer-kpi-item" style={{ color: kpi.expiring > 0 ? "#c60" : "#555" }}><span className="customer-kpi-label">만기 임박</span><span className="customer-kpi-value"><b style={{ color: "#333" }}>{kpi.expiring}</b>건 (30일)</span></span>
                 </div>
               )}
+            </div>
+
+            <div role="tabpanel" id="panel-basic" aria-labelledby="tab-basic" style={{ display: mode === "edit" && activeTab !== "basic" ? "none" : undefined }}>
               {mode === "edit" && detail && (
                 <section className="customer-overview" aria-label="저장된 고객 개요">
                   <h3>고객 개요</h3>
@@ -1699,28 +1727,6 @@ export default function CustomersScreen({
                   </dl>
                 </section>
               )}
-              {mode === "edit" && detail && (
-                <div role="tablist" className="customers-detail-tabs" style={{ display: "flex", flexWrap: "nowrap", overflowX: "auto", gap: 2, width: "100%" }}>
-                  {([
-                    ["basic", "기본정보", null],
-                    ["policies", "계약", detail.policies.length],
-                    ["consultations", "상담", detail.consultations.length],
-                    ["coverage", "보장분석", null],
-                    ["ask", "약관질문", null],
-                    ["audit", "이력", null],
-                  ] as [DetailTab, string, number | null][]).map(([tab, label, count]) => {
-                    const on = activeTab === tab;
-                    return (
-                      <button key={tab} role="tab" id={`tab-${tab}`} aria-controls={`panel-${tab}`} aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => setActiveTab(tab)} className="detail-tab" style={{ flex: "0 0 auto", whiteSpace: "nowrap" }}>
-                        {label}{count !== null && <span className="detail-tab-count">{count}</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div role="tabpanel" id="panel-basic" aria-labelledby="tab-basic" style={{ display: mode === "edit" && activeTab !== "basic" ? "none" : undefined }}>
             {mode === "new" && (
               <div
                 onDragOver={(e) => {

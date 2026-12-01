@@ -1077,6 +1077,37 @@ def _short_form_title_name(text: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+def _coverage_customer_name(text: str, filename: Optional[str]) -> Optional[str]:
+    # Only addressee headings identify the customer. Agent and contract-party lines
+    # can refer to other people in the same report.
+    headings = set(re.findall(
+        r"(?<![가-힣*＊●○])([가-힣*＊●○]{2,5}?)\s*"
+        r"(?:고객\s*님(?=\s*(?:을\s*위한|의\s*보장분석|[남여]\s*\d+\s*세))|님(?:의)?\s*건강을\s*위한)",
+        text,
+    ))
+    if not headings:
+        return None
+    full = {s for s in headings if re.fullmatch(r"[가-힣]+", s)}
+    if len(full) > 1:
+        return None
+    if full:
+        candidate = next(iter(full))
+    else:
+        candidates = re.findall(r"(?<![가-힣])([가-힣]{2,5}?)(?:고객)?\s*님", os.path.basename(filename or ""))
+        if len(set(candidates)) != 1:
+            return None
+        candidate = candidates[0]
+        agent = r"(?:컨설턴트|설계사|모집자|담당자)"
+        if re.search(rf"{agent}[ \t:：]*{candidate}|{candidate}[ \t]+{agent}", text):
+            return None
+    for heading in headings:
+        if not re.search(r"[가-힣]", heading) or len(heading) != len(candidate):
+            return None
+        if any(ch != actual and ch not in "*＊●○" for ch, actual in zip(heading, candidate)):
+            return None
+    return candidate
+
+
 def _short_form_issued_date(text: str) -> Optional[str]:
     # 생년월일(예: 2004.10.22)을 보장분석일자로 오인하지 않도록 라벨이 붙은 날짜를 우선한다.
     m = re.search(r"(?:보장분석일자|출력\s*이전|작성일자?|분석일자)[^0-9]{0,20}(20\d{2})[-./](\d{1,2})[-./](\d{1,2})", text or "")
@@ -1156,7 +1187,8 @@ def _birth_from_short_form_text(doc_text: str, issued: Optional[str] = None) -> 
 def _quick_customer_fields(doc_text: str, filename: Optional[str], issued: Optional[str] = None, *, allow_inferred_identity: bool = True) -> tuple[dict, list[str]]:
     """보장분석 PDF 1차 화면용 고객정보. Ollama 호출 없이 표지/파일명/나이만 사용한다."""
     fields = {
-        "name": _short_form_title_name(doc_text) or (_name_from_filename(filename) if allow_inferred_identity else None),
+        "name": (_short_form_title_name(doc_text) or _name_from_filename(filename)) if allow_inferred_identity
+                else _coverage_customer_name(doc_text, filename),
         "phone": None,
         "birth_date": None,
         "gender": None,
@@ -1625,7 +1657,7 @@ async def capture(
                 credit_summaries: list[dict] = []
                 if is_coverage_doc:
                     t0 = time.perf_counter()
-                    f, warns = _quick_customer_fields(doc_text + extra, file.filename, _short_form_issued_date(doc_text), allow_inferred_identity=False)
+                    f, warns = _quick_customer_fields(raw_doc_text, file.filename, _short_form_issued_date(raw_doc_text), allow_inferred_identity=False)
                     perf["customer"] = time.perf_counter() - t0
                     t0 = time.perf_counter()
                     tmp_pdf = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
