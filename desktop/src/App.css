@@ -94,19 +94,15 @@
   color: #fafafa;
 }
 
-.update-dialog .version {
-  font-size: 18px;
-  color: #667eea;
-  font-weight: 600;
-  margin-bottom: 16px;
-}
-
-.update-dialog .message {
-  color: #a1a1aa;
-  line-height: 1.6;
-  margin-bottom: 24px;
-  white-space: pre-wrap;
-}
+.app-update-settings { margin-bottom: 16px; padding: 16px; background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: 8px; }
+.app-update-settings h3 { margin: 0 0 8px; font-size: 1rem; }
+.update-version-info { color: var(--color-text-primary); overflow-wrap: anywhere; }
+.update-version-info p { margin: 4px 0; }
+.update-version-info a { color: var(--color-accent-text); text-decoration: underline; }
+.update-notes { margin-top: 10px; }
+.update-notes p { color: var(--color-text-secondary); white-space: pre-wrap; line-height: 1.6; }
+.update-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.update-dialog .update-version-info { margin-bottom: 20px; }
 
 .download-progress {
   margin-bottom: 16px;

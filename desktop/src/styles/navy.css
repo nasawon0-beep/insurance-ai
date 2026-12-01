@@ -163,8 +163,7 @@ td,th { line-height: 1.6; }
 .update-dialog-overlay { backdrop-filter: none; }
 .update-dialog { background: var(--color-bg-surface); border-color: var(--color-border-default); max-height: 90vh; overflow: auto; }
 .update-dialog h2 { color: var(--color-text-primary); }
-.update-dialog .version { color: var(--color-accent-text); }
-.update-dialog .message,.download-progress p { color: var(--color-text-secondary); }
+.download-progress p { color: var(--color-text-secondary); }
 .download-progress .progress-bar { background: var(--color-soft); }
 .download-progress .progress-fill,.update-dialog button.primary { background: var(--primary-600); }
 .update-dialog button.secondary { background: var(--color-soft); color: var(--color-text-primary); }

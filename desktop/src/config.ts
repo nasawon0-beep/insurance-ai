@@ -43,7 +43,7 @@ export async function initializeRuntimeProfile(): Promise<void> {
   QA_PROFILE_FINGERPRINT = profile.profileFingerprint;
 }
 
-export const APP_VERSION = "2.5.3";
+export { version as APP_VERSION } from "../package.json";
 
 export const TRIAL_DAYS = 14;
 export const REFRESH_INTERVAL_MS = 45_000;

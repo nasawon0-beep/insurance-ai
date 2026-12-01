@@ -39,6 +39,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { engineFetch, ensureLocalEngineRecovered, activateAccountWorkspace } from "./engine";
 import { formatLocalEngineNetworkError, isFetchNetworkError } from "./localEngineErrors";
 import { checkForUpdate, installUpdate, type UpdateCheck } from "./updater";
+import UpdateVersionInfo from "./components/UpdateVersionInfo";
 import { isAggregateSummaryPolicy, isCoverageAnalysisDocument, isProposalDocument, selectPolicyForImport, selectReviewedPolicyCoverages } from "./coverageDocument";
 
 type EngineStatus = {
@@ -1973,14 +1974,16 @@ function DiagnosticsScreen({
   const [passwordToast, setPasswordToast] = useState<string | null>(null);
   const passwordDetails = useRef<HTMLDetailsElement>(null);
   const passwordToastTimer = useRef<number | null>(null);
-  const [upd, setUpd] = useState<UpdateCheck | { kind: "checking" } | { kind: "installing" } | null>(null);
+  type AvailableUpdate = Extract<UpdateCheck, { kind: "available" }>;
+  const [upd, setUpd] = useState<UpdateCheck | { kind: "checking" } | { kind: "installing"; available: AvailableUpdate } | null>(null);
+  const available = upd?.kind === "installing" ? upd.available : upd?.kind === "available" ? upd : undefined;
 
   const runUpdateCheck = async () => {
     setUpd({ kind: "checking" });
     setUpd(await checkForUpdate());
   };
-  const runUpdateInstall = async (u: Extract<UpdateCheck, { kind: "available" }>) => {
-    setUpd({ kind: "installing" });
+  const runUpdateInstall = async (u: AvailableUpdate) => {
+    setUpd({ kind: "installing", available: u });
     try {
       await installUpdate(u.update);
     } catch (e) {
@@ -2111,30 +2114,32 @@ function DiagnosticsScreen({
         <ThemeSelector />
       </div>
       
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-        <button
-          onClick={() => void runUpdateCheck()}
-          disabled={upd?.kind === "checking" || upd?.kind === "installing"}
-        >
-          {upd?.kind === "checking" ? "확인 중…" : "업데이트 확인"}
-        </button>
-        {upd?.kind === "latest" && <span style={{ color: "#176b2c", fontSize: "0.875rem" }}>최신 버전입니다</span>}
-        {upd?.kind === "unsupported" && (
-          <span style={{ color: "#888", fontSize: "0.875rem" }}>데스크톱 앱에서만 지원됩니다</span>
-        )}
-        {upd?.kind === "installing" && (
-          <span style={{ color: "#888", fontSize: "0.875rem" }}>다운로드·설치 중… 창을 닫지 마세요</span>
-        )}
-        {upd?.kind === "error" && (
-          <span style={{ color: "#b00", fontSize: "0.875rem" }}>업데이트 실패: {upd.message}</span>
-        )}
-        {upd?.kind === "available" && (
-          <>
-            <span style={{ fontSize: "0.875rem" }}>새 버전 {upd.version} 있음</span>
+      <section className="app-update-settings" aria-label="모아둠 업데이트">
+        <h3>모아둠 업데이트</h3>
+        <div aria-live="polite">
+          <UpdateVersionInfo available={available} latest={upd?.kind === "latest"} />
+        </div>
+        <div className="update-actions">
+          <button
+            onClick={() => void runUpdateCheck()}
+            disabled={upd?.kind === "checking" || upd?.kind === "installing"}
+          >
+            {upd?.kind === "checking" ? "확인 중…" : "업데이트 확인"}
+          </button>
+          {upd?.kind === "unsupported" && (
+            <span style={{ color: "#888", fontSize: "0.875rem" }}>데스크톱 앱에서만 지원됩니다</span>
+          )}
+          {upd?.kind === "installing" && (
+            <span role="status">다운로드·설치 중… 창을 닫지 마세요</span>
+          )}
+          {upd?.kind === "error" && (
+            <span role="alert" style={{ color: "var(--color-error)" }}>업데이트 실패 · {upd.message}</span>
+          )}
+          {upd?.kind === "available" && (
             <button onClick={() => void runUpdateInstall(upd)}>지금 설치하고 재시작</button>
-          </>
-        )}
-      </div>
+          )}
+        </div>
+      </section>
       {enginePreparing && !d && <p style={{ color: "#888" }}>로컬 엔진 준비 중… 진단 정보를 곧 불러옵니다.</p>}
       {err && !enginePreparing && <p style={{ color: "#b00" }}>{err}</p>}
       {!d ? (
@@ -2960,10 +2965,7 @@ function App() {
           <div className="update-dialog-overlay" role="dialog" aria-modal="true" aria-labelledby="update-dialog-title">
             <div className="update-dialog">
               <h2 id="update-dialog-title">🎉 새 버전 출시!</h2>
-              <p className="version">
-                v{updateAvailable.update.currentVersion} → v{updateAvailable.version}
-              </p>
-              <p className="message">{updateAvailable.notes || "새로운 기능과 개선 사항이 추가되었습니다."}</p>
+              <UpdateVersionInfo available={updateAvailable} />
 
               {downloading ? (
                 <div className="download-progress" role="status" aria-live="polite">
