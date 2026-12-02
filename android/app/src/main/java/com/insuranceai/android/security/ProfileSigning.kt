@@ -10,6 +10,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Signature
@@ -45,7 +47,7 @@ internal object ProfileSigning {
         return Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP) to signer(keys)
     }
 
-    suspend fun sign(activity: FragmentActivity, signature: Signature, challenge: String): String =
+    suspend fun sign(activity: FragmentActivity, signature: Signature, challenge: String): String = withContext(Dispatchers.Main.immediate) {
         suspendCancellableCoroutine { cont ->
             val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationError(code: Int, message: CharSequence) {
@@ -66,4 +68,5 @@ internal object ProfileSigning {
             cont.invokeOnCancellation { activity.runOnUiThread { prompt.cancelAuthentication() } }
             prompt.authenticate(info.build(), BiometricPrompt.CryptoObject(signature))
         }
+    }
 }
