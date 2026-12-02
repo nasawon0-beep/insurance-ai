@@ -20,6 +20,8 @@ data class CustomerEntity(
     val name: String,
     val phone: String? = null,
     val birthDate: String? = null,
+    val birthDateEstimated: Boolean? = null,
+    val firstRegisteredYm: String? = null,
     val gender: String? = null,
     val email: String? = null,
     val addressEncrypted: String? = null,

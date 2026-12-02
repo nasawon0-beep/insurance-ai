@@ -35,6 +35,7 @@ class CustomersViewModel(application: Application) : AndroidViewModel(applicatio
     private val container = (application as InsuranceAiApplication).container
     private val repository = container.customerRepository
     private val syncRepository = container.syncRepository
+    override val profileReader get() = syncRepository.profileReader
     private val policyRepository = container.policyRepository
     private val analysisRepository = container.coverageAnalysisRepository
     private val consultationRepository = container.consultationRepository

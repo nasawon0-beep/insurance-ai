@@ -61,6 +61,7 @@ class SyncRepository(
 ) : PairingActions, RecoveryActions, ConflictResolutionActions, AddressContinuityActions, DiscoveredAddressActions {
     private val syncDao = database.syncDao()
     private val syncRunGate = SyncRunGate()
+    val profileReader = ProfileReader(settings, client)
 
     fun observeConflicts(): Flow<List<SyncConflictEntity>> = syncDao.observeConflicts()
     fun observeState(): Flow<SyncStateEntity?> = syncDao.observeState()
@@ -565,16 +566,18 @@ class SyncRepository(
                     id = id,
                     name = payload.nullable("name") ?: old?.name ?: "이름 없음",
                     phone = if (hasPendingLocalEdit) old?.phone else payload.nullable("phone"),
-                    birthDate = payload.nullable("birth_date") ?: old?.birthDate,
-                    gender = payload.nullable("gender") ?: old?.gender,
-                    email = payload.nullable("email") ?: old?.email,
+                    birthDate = if (payload.has("birth_date")) payload.nullable("birth_date") else old?.birthDate,
+                    birthDateEstimated = if (payload.has("birth_date_estimated")) payload.optBooleanOrNull("birth_date_estimated") else old?.birthDateEstimated,
+                    firstRegisteredYm = if (payload.has("first_registered_ym")) payload.nullable("first_registered_ym") else old?.firstRegisteredYm,
+                    gender = if (payload.has("gender")) payload.nullable("gender") else old?.gender,
+                    email = if (payload.has("email")) payload.nullable("email") else old?.email,
                     addressEncrypted = if (hasPendingLocalEdit) old?.addressEncrypted else payload.nullable("address")?.let(encryption::encrypt),
-                    occupation = payload.nullable("occupation") ?: old?.occupation,
-                    tagsEncrypted = payload.nullable("tags")?.let(encryption::encrypt) ?: old?.tagsEncrypted,
+                    occupation = if (payload.has("occupation")) payload.nullable("occupation") else old?.occupation,
+                    tagsEncrypted = if (payload.has("tags")) payload.nullable("tags")?.let(encryption::encrypt) else old?.tagsEncrypted,
                     memoEncrypted = if (hasPendingLocalEdit) old?.memoEncrypted else payload.nullable("memo")?.let(encryption::encrypt),
                     rrnEncrypted = old?.rrnEncrypted,
                     rrnHash = old?.rrnHash,
-                    customerStatus = payload.nullable("customer_status") ?: old?.customerStatus,
+                    customerStatus = if (payload.has("customer_status")) payload.nullable("customer_status") else old?.customerStatus,
                     importBatchId = old?.importBatchId,
                     createdAt = payload.nullable("created_at") ?: old?.createdAt ?: nowIso(),
                     updatedAt = payload.nullable("updated_at") ?: nowIso(),

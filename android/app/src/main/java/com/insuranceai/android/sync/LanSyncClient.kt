@@ -168,6 +168,8 @@ class LanSyncClient {
             val connectionUrl = URL(connection.endpoint + path)
             val http = (connectionUrl.openConnection() as HttpsURLConnection).apply {
                 sslSocketFactory = ssl.socketFactory
+                instanceFollowRedirects = false
+                useCaches = false
                 requestMethod = "POST"
                 connectTimeout = 8_000
                 readTimeout = 20_000

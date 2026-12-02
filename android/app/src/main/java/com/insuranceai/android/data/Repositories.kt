@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
 import java.util.UUID
 
-data class CustomerEditableFields(val phone: String?, val address: String?, val memo: String?)
+data class CustomerEditableFields(val phone: String?, val address: String?, val memo: String?, val tags: String? = null)
 
 private fun jsonObject(values: Map<String, String?>): String {
     val json = JSONObject()
@@ -39,7 +39,15 @@ class CustomerRepository(
     fun editableFields(customer: CustomerEntity) = CustomerEditableFields(
         phone = customer.phone,
         address = customer.addressEncrypted?.let(encryptionService::decrypt),
-        memo = customer.memoEncrypted?.let(encryptionService::decrypt)
+        memo = customer.memoEncrypted?.let(encryptionService::decrypt),
+        tags = customer.tagsEncrypted?.let(encryptionService::decrypt)?.let { raw ->
+            if (raw.startsWith("[")) {
+                try {
+                    val values = org.json.JSONArray(raw)
+                    (0 until values.length()).joinToString(", ") { values.optString(it) }
+                } catch (_: org.json.JSONException) { raw }
+            } else raw
+        }
     )
 
     /** MVP allowlist: an existing customer may change only phone/address/memo. */

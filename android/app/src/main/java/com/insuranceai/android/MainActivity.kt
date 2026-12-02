@@ -52,6 +52,7 @@ class MainActivity : FragmentActivity() {
                 sessionManager = sessionManager,
                 authenticationGate = container.authenticationGate,
                 biometricAvailable = biometricAuthManager.isBiometricAvailable(),
+                onDownloadUpdate = ::downloadUpdate,
                 onAuthenticate = { onSuccess, onError ->
                     biometricAuthManager.authenticate(
                         onSuccess = {
@@ -87,7 +88,7 @@ class MainActivity : FragmentActivity() {
     private fun showUpdateDialog(update: UpdateInfo) {
         AlertDialog.Builder(this)
             .setTitle("업데이트 가능")
-            .setMessage("새 버전 v${update.version}을 사용할 수 있습니다.\n\n${update.changelog}")
+            .setMessage("현재 설치 버전 ${BuildConfig.VERSION_NAME} → 새 버전 ${update.version}\n\n${update.changelog}")
             .setPositiveButton("업데이트") { _, _ ->
                 downloadUpdate(update.downloadUrl)
             }

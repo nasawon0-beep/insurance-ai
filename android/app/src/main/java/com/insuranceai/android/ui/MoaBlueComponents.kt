@@ -1,6 +1,7 @@
 package com.insuranceai.android.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -23,13 +24,21 @@ import com.insuranceai.android.R
 
 /** Presentation only. All values and actions are supplied by existing screen state. */
 @Composable
-internal fun MoaBrandHeader() {
+internal fun MoaBrandHeader(onSettings: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
         .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Image(painterResource(R.drawable.ic_moa_wordmark_blue), contentDescription = null, modifier = Modifier.size(26.dp))
         Text("모아둠", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+        if (onSettings != null) {
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onSettings, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Settings, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("설정")
+            }
+        }
     }
 }
 

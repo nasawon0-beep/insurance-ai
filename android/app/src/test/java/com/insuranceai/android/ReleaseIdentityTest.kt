@@ -5,9 +5,9 @@ import org.junit.Test
 
 class ReleaseIdentityTest {
     @Test
-    fun revokedConnectionRecoveryHasMonotonicPackageVersion() {
+    fun customerProfileBuildHasMonotonicPackageVersion() {
         assertEquals("com.insuranceai.android", BuildConfig.APPLICATION_ID)
-        assertEquals(19, BuildConfig.VERSION_CODE)
-        assertEquals("1.0.0-phase19", BuildConfig.VERSION_NAME)
+        assertEquals(20, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.0-phase20", BuildConfig.VERSION_NAME)
     }
 }

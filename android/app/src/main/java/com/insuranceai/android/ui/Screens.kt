@@ -2,6 +2,8 @@ package com.insuranceai.android.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -47,6 +49,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,7 +124,8 @@ fun CustomersScreen(
         onOpenCoverageForCustomer, onOpenConsultationsForCustomer, onOpenSync,
         customers, pendingCount, pendingItems, conflicts, syncState, saveStatus, saving,
         policies, analyses, consultations, familyRelationships, viewModel::editable,
-        { customer, phone, address, memo, saved -> viewModel.saveAllowedEdit(customer, phone, address, memo, saved) })
+        { customer, phone, address, memo, saved -> viewModel.saveAllowedEdit(customer, phone, address, memo, saved) },
+        residentNumberAction = { id -> ResidentNumberAction(id, viewModel) })
 }
 
 /** Same production surface; state hoisted for isolated synthetic render/interaction tests. */
@@ -142,10 +146,11 @@ internal fun CustomersContent(
     familyRelationships: List<com.insuranceai.android.data.local.FamilyRelationshipEntity>,
     editable: (CustomerEntity) -> com.insuranceai.android.data.CustomerEditableFields?,
     saveAllowedEdit: (CustomerEntity, String, String, String, () -> Unit) -> Unit,
+    residentNumberAction: @Composable (String) -> Unit = {},
 ) {
     var editing by remember { mutableStateOf<CustomerEntity?>(null) }
-    var query by remember { mutableStateOf("") }
-    var customerFilter by remember { mutableStateOf("ALL") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var customerFilter by rememberSaveable { mutableStateOf("ALL") }
     var phone by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var memo by remember { mutableStateOf("") }
@@ -154,12 +159,22 @@ internal fun CustomersContent(
     val pendingKeys = pendingItems.mapTo(mutableSetOf()) { EntityKey(it.entityType, it.entityId) }
     val conflictKeys = conflicts.mapTo(mutableSetOf()) { EntityKey(it.entityType, it.entityId) }
 
+    val listState = rememberLazyListState()
     val customer = editing
+    BackHandler(enabled = customer != null || selectedCustomerId != null) {
+        if (customer == null) onSelectedCustomerChange(null)
+        else if (!saving) {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+            editing = null
+        }
+    }
     if (customer != null) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            ProfileBackButton("고객 상세로", enabled = !saving) { editing = null }
             Text("고객 정보 수정", style = MaterialTheme.typography.headlineSmall)
             Text(customer.name, fontWeight = FontWeight.Bold)
             Text("연락처·주소·메모는 오프라인에서도 이 기기에 먼저 저장됩니다. PC 전송 상태는 고객 목록에서 확인하세요.")
@@ -204,45 +219,56 @@ internal fun CustomersContent(
         val customerAnalyses = analyses.filter { it.customerId == selectedCustomer.id }
         val customerConsultations = consultations.filter { it.customerId == selectedCustomer.id }
         val familyRows = familyUiRows(selectedCustomer.id, customers, familyRelationships)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = { onSelectedCustomerChange(null) }) { Text("고객 목록으로") }
-            Text("고객 상세", style = MaterialTheme.typography.titleMedium)
-            MoaCustomerSummary(selectedCustomer, onEdit = {
-                val fields = editable(selectedCustomer) ?: return@MoaCustomerSummary
-                phone = fields.phone.orEmpty()
-                address = fields.address.orEmpty()
-                memo = fields.memo.orEmpty()
-                editing = selectedCustomer
-            })
-            val customerSync = entitySyncState("customer", selectedCustomer.id, selectedCustomer.syncStatus, pendingKeys, conflictKeys)
-            if (customerSync != UiSyncState.SYNCED) Text(entitySyncLabel(customerSync), color = MaterialTheme.colorScheme.error)
-            Text("고객 업무", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MoaShortcut("계약 ${customerPolicies.size}건", customerPolicies.firstOrNull()?.let { "${it.insurer ?: "보험사 미지정"} · ${it.productName ?: "상품명 미지정"}" } ?: "등록된 계약 없음", Icons.Outlined.Description, Modifier.weight(1f)) { onOpenPoliciesForCustomer(selectedCustomer.id) }
-                MoaShortcut("보장분석 ${customerAnalyses.size}건", customerAnalyses.firstOrNull()?.let { formatKoreanDateTime(it.generatedAt) } ?: "등록된 분석 없음", Icons.Outlined.Assessment, Modifier.weight(1f)) { onOpenCoverageForCustomer(selectedCustomer.id) }
-                MoaShortcut("상담 ${customerConsultations.size}건", customerConsultations.firstOrNull()?.let { "${formatKoreanDateTime(it.consultedAt)} · ${businessLabel(it.title ?: "상담")}" } ?: "등록된 상담 없음", Icons.Outlined.ChatBubbleOutline, Modifier.weight(1f)) { onOpenConsultationsForCustomer(selectedCustomer.id) }
+        val fields = remember(selectedCustomer, LocalAuthenticationResumeId.current) { editable(selectedCustomer) }
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ProfileBackButton("고객 목록으로") { onSelectedCustomerChange(null) }
+                Text("고객 상세", style = MaterialTheme.typography.titleMedium)
             }
-            Text("가족", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            if (familyRows.isEmpty()) {
-                Text("연결된 가족이 없습니다.")
-            } else {
-                familyRows.forEach { family ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                            onSelectedCustomerChange(family.customerId)
-                        }.padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(family.customerLabel, fontWeight = FontWeight.Bold)
-                            Text(family.relationshipLabel)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                ProfileSection {
+                    MoaCustomerSummary(selectedCustomer, onEdit = {
+                        val fields = editable(selectedCustomer) ?: return@MoaCustomerSummary
+                        phone = fields.phone.orEmpty()
+                        address = fields.address.orEmpty()
+                        memo = fields.memo.orEmpty()
+                        editing = selectedCustomer
+                    })
+                    val customerSync = entitySyncState("customer", selectedCustomer.id, selectedCustomer.syncStatus, pendingKeys, conflictKeys)
+                    if (customerSync != UiSyncState.SYNCED) Text(entitySyncLabel(customerSync), color = MaterialTheme.colorScheme.error)
+                }
+                CustomerProfileCard(selectedCustomer, fields, residentNumberAction)
+                Text("고객 업무", style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MoaShortcut("계약 ${customerPolicies.size}건", customerPolicies.firstOrNull()?.let { "${it.insurer ?: "보험사 미지정"} · ${it.productName ?: "상품명 미지정"}" } ?: "등록된 계약 없음", Icons.Outlined.Description, Modifier.weight(1f)) { onOpenPoliciesForCustomer(selectedCustomer.id) }
+                    MoaShortcut("보장분석 ${customerAnalyses.size}건", customerAnalyses.firstOrNull()?.let { formatKoreanDateTime(it.generatedAt) } ?: "등록된 분석 없음", Icons.Outlined.Assessment, Modifier.weight(1f)) { onOpenCoverageForCustomer(selectedCustomer.id) }
+                    MoaShortcut("상담 ${customerConsultations.size}건", customerConsultations.firstOrNull()?.let { "${formatKoreanDateTime(it.consultedAt)} · ${businessLabel(it.title ?: "상담")}" } ?: "등록된 상담 없음", Icons.Outlined.ChatBubbleOutline, Modifier.weight(1f)) { onOpenConsultationsForCustomer(selectedCustomer.id) }
+                }
+                ProfileSection {
+                    Text("가족", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (familyRows.isEmpty()) {
+                        Text("연결된 가족이 없습니다.")
+                    } else {
+                        familyRows.forEach { family ->
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                                    onSelectedCustomerChange(family.customerId)
+                                }.padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(family.customerLabel, fontWeight = FontWeight.Bold)
+                                    Text(family.relationshipLabel)
+                                }
+                                Text("이동")
+                            }
+                            HorizontalDivider()
                         }
-                        Text("이동")
                     }
-                    HorizontalDivider()
+                    Text("가족 관계는 PC에서 편집할 수 있습니다.", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Text("가족 관계는 PC에서 편집할 수 있습니다.", style = MaterialTheme.typography.bodySmall)
         }
         return
     }
@@ -271,7 +297,7 @@ internal fun CustomersContent(
             }
             statusMatches && (query.isBlank() || it.name.contains(query, ignoreCase = true) || it.phone?.contains(query) == true)
         }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 22.dp), state = listState) {
             if (filtered.isEmpty()) item { Text(if (query.isBlank()) "동기화된 고객이 없습니다." else "검색 결과가 없습니다.") }
             items(filtered, key = { it.id }) { item ->
                 CustomerCard(item, entitySyncState("customer", item.id, item.syncStatus, pendingKeys, conflictKeys),

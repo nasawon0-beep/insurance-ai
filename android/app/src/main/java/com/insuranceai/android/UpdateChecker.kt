@@ -18,12 +18,15 @@ data class UpdateInfo(
     val version: String,
     val downloadUrl: String,
     val changelog: String,
-    val required: Boolean
+    val required: Boolean,
+    val versionCode: Int
 )
 
 /** Checks the published Android update JSON and returns only newer versions. */
 class UpdateChecker(private val context: Context) {
-    suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(): UpdateInfo? = publishedVersion()?.takeIf { it.versionCode > BuildConfig.VERSION_CODE }
+
+    suspend fun publishedVersion(): UpdateInfo? = withContext(Dispatchers.IO) {
         val connection = URL(UpdateMetadataPolicy.ENDPOINT).openConnection() as java.net.HttpURLConnection
         try {
             connection.connectTimeout = 8000
@@ -42,7 +45,9 @@ class UpdateChecker(private val context: Context) {
                 output.toByteArray()
             }
             if (bytes.size > UpdateMetadataPolicy.MAX_BYTES) return@withContext null
-            UpdateMetadataPolicy.parse(bytes.toString(Charsets.UTF_8), BuildConfig.VERSION_CODE)
+            UpdateMetadataPolicy.published(bytes.toString(Charsets.UTF_8))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             // No raw network payload, token or exception is logged.
             null
