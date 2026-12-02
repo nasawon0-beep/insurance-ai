@@ -68,6 +68,10 @@ def create_app(
         except AuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
+    if bridge is not None:
+        from .profile_read import add_profile_reads
+        add_profile_reads(app, store, auth)
+
     @app.post("/v1/pair")
     async def pair(request: Request) -> dict[str, Any]:
         body = await request.json()

@@ -61,6 +61,9 @@ class ProductionBridge:
             if customer is None:
                 continue
             snapshots[("customer", customer_id)] = self._select(customer, _CUSTOMER_FIELDS)
+            # Emit the current profile once for previously synced phones without replaying
+            # historical edits, tombstones or pending operations.
+            snapshots[("customer", customer_id)]["profile_fields_version"] = 1
 
             for policy in repo.list_policies(self.conn, customer_id):
                 snapshots[("policy", policy["id"])] = self._select(policy, _POLICY_FIELDS)

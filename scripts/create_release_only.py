@@ -59,8 +59,15 @@ def link_page(url, base):
         parsed = urlsplit(url)
     except ValueError:
         raise RuntimeError("invalid pagination URL") from None
-    if parsed.scheme != "https" or parsed.netloc != "api.github.com" or parsed.path != "/" + base + "/releases" or parsed.fragment:
+    if parsed.scheme != "https" or parsed.netloc != "api.github.com" or parsed.fragment:
         raise RuntimeError("foreign pagination URL")
+    if parsed.path != "/" + base + "/releases":
+        # GitHub may paginate this endpoint using its stable repository ID.
+        if not re.fullmatch(r"/repositories/[1-9][0-9]*/releases", parsed.path):
+            raise RuntimeError("foreign pagination URL")
+        repo = api(base).data
+        if not isinstance(repo, dict) or type(repo.get("id")) is not int or parsed.path != f"/repositories/{repo['id']}/releases":
+            raise RuntimeError("foreign pagination URL")
     try:
         pairs = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True)
     except ValueError:

@@ -78,6 +78,45 @@ class ProductionBridgeIntegrationTest(unittest.TestCase):
     def customer_snapshot(self):
         return self.store.get_entity("customer", self.customer["id"])
 
+    def test_live_resident_number_requires_registered_signer_and_single_customer_challenge(self):
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        signer = ec.generate_private_key(ec.SECP256R1())
+        public = signer.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+        key = base64.b64encode(public).decode()
+        cid = self.customer["id"]
+        headers = {"Authorization": "Bearer " + self.token}
+        with TestClient(create_app(self.db_path), base_url="https://testserver") as client:
+            def post(action, **body):
+                return client.post("/v1/profile-read/" + action, headers=headers, json={"key": key, **body})
+            self.assertEqual(post("challenge", customer_id=cid).status_code, 428)
+            pc_code = self.store.create_pairing_code("synthetic-pc").code
+            self.assertEqual(post("enroll", code=pc_code).status_code, 200)
+            self.assertEqual(post("enroll", code=pc_code).status_code, 403)
+            def proof():
+                result = post("challenge", customer_id=cid)
+                self.assertEqual(result.status_code, 200)
+                challenge = base64.b64decode(result.json()["challenge"])
+                return base64.b64encode(signer.sign(challenge, ec.ECDSA(hashes.SHA256()))).decode()
+            self.assertEqual(post("reveal", customer_id="other-customer", signature=proof()).status_code, 403)
+            signature = proof()
+            empty = post("reveal", customer_id=cid, signature=signature)
+            self.assertEqual(empty.json(), {"rrn": None})
+            self.assertEqual(post("reveal", customer_id=cid, signature=signature).status_code, 403)
+            # Generated fixture; never write a real identifier into a test or its output.
+            synthetic = "900102" + "1" + "0" * 6
+            repo.update_customer(self.store.conn, cid, {"rrn": synthetic})
+            found = post("reveal", customer_id=cid, signature=proof())
+            self.assertEqual(found.status_code, 200)
+            self.assertEqual(found.json()["rrn"].replace("-", ""), synthetic)
+            self.assertEqual(found.headers["cache-control"], "no-store")
+            sync = client.post("/v1/sync", headers=headers, json={"cursor": 0})
+            self.assertNotIn(synthetic, sync.text.replace("-", ""))
+            self.assertNotIn("rrn", self.customer_snapshot())
+            signature = proof()
+            self.store.revoke_device(self.auth.device_id)
+            self.assertEqual(post("reveal", customer_id=cid, signature=signature).status_code, 401)
+
     def test_pc_schema_supplies_customer_policy_consultation_coverages_and_analysis(self):
         pulled = self.store.pull(self.auth, 0, 100)
         kinds = {item["entity_type"] for item in pulled.items}

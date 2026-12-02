@@ -183,6 +183,9 @@ class SyncStore:
                 "ALTER TABLE sync_devices ADD COLUMN tls_identity_spki_sha256 TEXT"
             )
 
+        if "profile_read_key" not in device_columns:
+            self.conn.execute("ALTER TABLE sync_devices ADD COLUMN profile_read_key TEXT")
+
     @staticmethod
     def _token_digest(token: str) -> str:
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -204,6 +207,28 @@ class SyncStore:
         )
         return PairingCode(code, expires)
 
+    def _consume_pairing_code(self, code: str, now: int) -> None:
+        if len(code) != 6 or not code.isascii() or not code.isdigit():
+            raise AuthError("invalid, expired, or already-used pairing code")
+        rows = self.conn.execute(
+            "SELECT digest,salt,expires_at,used_at FROM sync_pairing_codes WHERE used_at IS NULL AND expires_at>=?",
+            (now,),
+        ).fetchall()
+        match = None
+        for row in rows:
+            candidate = self._pair_digest(code, row["salt"])
+            if hmac.compare_digest(candidate, row["digest"]):
+                match = row
+                break
+        if match is None:
+            raise AuthError("invalid, expired, or already-used pairing code")
+        updated = self.conn.execute(
+            "UPDATE sync_pairing_codes SET used_at=? WHERE digest=? AND used_at IS NULL",
+            (now, match["digest"]),
+        ).rowcount
+        if updated != 1:
+            raise AuthError("pairing code already used")
+
     def pair_device(self, code: str, device_name: str, source: str) -> PairedDevice:
         source_bucket = self._begin_pairing_attempt(source)
         now = int(self._clock())
@@ -211,29 +236,10 @@ class SyncStore:
             clean_name = device_name.strip()
             if not clean_name or len(clean_name) > 128:
                 raise AuthError("invalid pairing request")
-            if len(code) != 6 or not code.isascii() or not code.isdigit():
-                raise AuthError("invalid, expired, or already-used pairing code")
-            rows = self.conn.execute(
-                "SELECT digest,salt,expires_at,used_at FROM sync_pairing_codes WHERE used_at IS NULL AND expires_at>=?",
-                (now,),
-            ).fetchall()
-            match = None
-            for row in rows:
-                candidate = self._pair_digest(code, row["salt"])
-                if hmac.compare_digest(candidate, row["digest"]):
-                    match = row
-                    break
-            if match is None:
-                raise AuthError("invalid, expired, or already-used pairing code")
             device_id = str(uuid.uuid4())
             token = secrets.token_urlsafe(32)
-            with self.conn:
-                updated = self.conn.execute(
-                    "UPDATE sync_pairing_codes SET used_at=? WHERE digest=? AND used_at IS NULL",
-                    (now, match["digest"]),
-                ).rowcount
-                if updated != 1:
-                    raise AuthError("pairing code already used")
+            with self._pairing_lock, self.conn:
+                self._consume_pairing_code(code, now)
                 self.conn.execute(
                     "INSERT INTO sync_devices(id,name,token_digest,created_at) VALUES(?,?,?,?)",
                     (device_id, clean_name, self._token_digest(token), now),
@@ -243,6 +249,25 @@ class SyncStore:
             raise
         self._finish_pairing_attempt(source_bucket, succeeded=True)
         return PairedDevice(device_id, token)
+
+    def bind_profile_key(self, auth: AuthContext, code: str, public_key: str, source: str) -> None:
+        source_bucket = self._begin_pairing_attempt(source)
+        try:
+            with self._pairing_lock:
+                self.conn.execute("BEGIN IMMEDIATE")
+                try:
+                    self._ensure_active(auth)
+                    self._ensure_business_sync()
+                    self._consume_pairing_code(code, int(self._clock()))
+                    self.conn.execute("UPDATE sync_devices SET profile_read_key=? WHERE id=?", (public_key, auth.device_id))
+                    self.conn.execute("COMMIT")
+                except Exception:
+                    self.conn.execute("ROLLBACK")
+                    raise
+        except Exception:
+            self._finish_pairing_attempt(source_bucket, succeeded=False)
+            raise
+        self._finish_pairing_attempt(source_bucket, succeeded=True)
 
     def create_recovery_code(
         self,
