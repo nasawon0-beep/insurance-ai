@@ -13,7 +13,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     entities = [CustomerEntity::class, PolicyEntity::class, ConsultationEntity::class,
         CoverageAnalysisEntity::class, PolicyCoverageEntity::class, SyncOutboxEntity::class, SyncConflictEntity::class,
         SyncStateEntity::class, SyncTombstoneAckEntity::class, FamilyRelationshipEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -74,5 +74,12 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE customers ADD COLUMN birthDateEstimated INTEGER")
+            db.execSQL("ALTER TABLE customers ADD COLUMN firstRegisteredYm TEXT")
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

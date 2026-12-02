@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 typealias UiAuthenticate = (() -> Unit, (String) -> Unit) -> Unit
 interface CustomersModel {
+    val profileReader: ProfileReader? get() = null
     val customers: StateFlow<List<CustomerEntity>>
     val pendingCount: StateFlow<Int>
     val pendingItems: StateFlow<List<SyncOutboxEntity>>

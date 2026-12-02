@@ -1,5 +1,7 @@
 package com.insuranceai.android.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -63,13 +65,21 @@ fun InsuranceAiApp(
     startAtSync: Boolean = false,
     onSecuritySettings: () -> Unit = {},
     onCredentialAuthenticate: ((onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit)? = null,
+    onDownloadUpdate: (String) -> Unit = {},
     onAuthenticate: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit
 ) {
     val navController = rememberNavController()
     val authenticationState by authenticationGate.state.collectAsState()
     var selectedCustomerId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAllPolicies by rememberSaveable { mutableStateOf(false) }
-    val darkTheme = isSystemInDarkTheme()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = androidx.compose.runtime.remember(context) { DisplayPreferences(context) }
+    var mode by androidx.compose.runtime.remember(preferences) { mutableStateOf(preferences.load()) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val darkTheme = mode.isDark(isSystemInDarkTheme())
+    androidx.compose.runtime.SideEffect {
+        (context as? android.app.Activity)?.let { com.insuranceai.android.applySystemBarAppearance(it.window, !darkTheme) }
+    }
     MoaTheme(dark = darkTheme) {
         val authenticationPolicy = authenticationUiPolicy(authenticationState.required)
         if (authenticationPolicy.showLockScreen) {
@@ -82,22 +92,28 @@ fun InsuranceAiApp(
                 val currentRoute = navBackStackEntry?.destination?.route
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    topBar = { if (currentRoute in bottomRoutes.map { it.value }) MoaBrandHeader() },
+                    topBar = { if (currentRoute in bottomRoutes.map { it.value }) Column {
+                        MoaBrandHeader(onSettings = { settingsOpen = true })
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    } },
                     bottomBar = {
                         if (currentRoute in bottomRoutes.map { it.value }) {
-                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                                bottomRoutes.forEach { route ->
-                                    NavigationBarItem(
-                                        selected = currentRoute == route.value,
-                                        onClick = { navController.navigate(route.value) { launchSingleTop = true } },
-                                        label = { Text(route.label, fontWeight = if (currentRoute == route.value) FontWeight.Bold else FontWeight.Normal) },
-                                        icon = { Icon(route.icon!!, contentDescription = route.label, modifier = Modifier.size(20.dp)) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = Color.Transparent,
-                                        ),
-                                    )
+                            Column {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                                    bottomRoutes.forEach { route ->
+                                        NavigationBarItem(
+                                            selected = currentRoute == route.value,
+                                            onClick = { navController.navigate(route.value) { launchSingleTop = true } },
+                                            label = { Text(route.label, fontWeight = if (currentRoute == route.value) FontWeight.Bold else FontWeight.Normal) },
+                                            icon = { Icon(route.icon!!, contentDescription = route.label, modifier = Modifier.size(20.dp)) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = Color.Transparent,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -171,6 +187,11 @@ fun InsuranceAiApp(
                         composable(Route.Sync.value) { SyncScreen(onAuthenticate = onAuthenticate) }
                     }
                 }
+            }
+            if (settingsOpen && !authenticationPolicy.showLockScreen) {
+                AppSettingsDialog(mode, { value -> preferences.save(value); mode = value },
+                    checkVersion = { com.insuranceai.android.UpdateChecker(context).publishedVersion() },
+                    onDownload = onDownloadUpdate, onClose = { settingsOpen = false })
             }
             if (authenticationPolicy.showLockScreen) {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {

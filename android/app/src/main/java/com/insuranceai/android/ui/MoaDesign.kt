@@ -32,7 +32,7 @@ internal fun MoaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composabl
         background = Color(0xFF111E34), onBackground = Color(0xFFE5EDFF),
         surface = Color(0xFF111E34), onSurface = Color(0xFFE5EDFF),
         surfaceVariant = Color(0xFF18263D), onSurfaceVariant = Color(0xFFA6B3CD),
-        outline = Color(0xFF8896B3), outlineVariant = Color(0xFF2E3E59),
+        outline = Color(0xFF8896B3), outlineVariant = Color(0xFF60728E),
         error = Color(0xFFFFB4AB), onError = Color(0xFF4A2A2F),
         errorContainer = Color(0xFF4A2A2F), onErrorContainer = Color(0xFFFFB4AB),
     ) else lightColorScheme(
@@ -43,7 +43,7 @@ internal fun MoaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composabl
         background = Color.White, onBackground = Color(0xFF08163C),
         surface = Color.White, onSurface = Color(0xFF08163C),
         surfaceVariant = Color(0xFFF7F9FC), onSurfaceVariant = Color(0xFF5B6883),
-        outline = Color(0xFF6E7B96), outlineVariant = Color(0xFFE4E9F2),
+        outline = Color(0xFF6E7B96), outlineVariant = Color(0xFF8997AD),
         error = Color(0xFFB3261E), onError = Color.White,
         errorContainer = Color(0xFFFDECEA), onErrorContainer = Color(0xFFB3261E),
     )

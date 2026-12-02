@@ -175,6 +175,7 @@ class LanSyncClient(private val account: com.insuranceai.android.auth.AccountRep
             val http = (connectionUrl.openConnection() as HttpsURLConnection).apply {
                 sslSocketFactory = ssl.socketFactory
                 instanceFollowRedirects = false
+                useCaches = false
                 requestMethod = "POST"
                 connectTimeout = 8_000
                 readTimeout = 20_000
