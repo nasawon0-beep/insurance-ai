@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "local-engine"))
 
 from database import crypto, db, policy_coverages, repo
-from fastapi.testclient import TestClient
-from lan_sync.app import create_app
+from mobile_account_test_helpers import TestClient
+from mobile_account_test_helpers import create_app
 from lan_sync.bridge import ProductionBridge
 from lan_sync.store import ConflictKind, SyncStore, ValidationError
 
@@ -56,6 +56,8 @@ class ProductionBridgeIntegrationTest(unittest.TestCase):
         paired = self.store.pair_device(code.code, "synthetic-android", "192.0.2.20")
         self.token = paired.token
         self.auth = self.store.authenticate(paired.token)
+        from mobile_account_test_helpers import verifier
+        self.store.bind_account(self.auth, verifier().identity)
 
     def tearDown(self):
         self.store.close()

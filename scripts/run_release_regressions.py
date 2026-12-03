@@ -27,6 +27,7 @@ ENGINE = {
     'tests/test_customers_api.py': 'account-positive',
     'tests/test_engine_auth.py': 'legacy-fixtures',
     'tests/test_mobile_key_owner.py': 'independent',
+    'tests/test_mobile_account_binding.py': 'independent',
     'tests/test_nsis_shortcut_name.py': 'independent',
     'tests/test_protected_business_key.py': 'independent',
     'tests/test_rag_encryption.py': 'independent',

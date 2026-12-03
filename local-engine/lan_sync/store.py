@@ -122,6 +122,10 @@ class SyncStore:
           id TEXT PRIMARY KEY, name TEXT NOT NULL, token_digest TEXT NOT NULL UNIQUE,
           revoked_at INTEGER, created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS sync_device_accounts(
+          device_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL,
+          FOREIGN KEY(device_id) REFERENCES sync_devices(id)
+        );
         CREATE TABLE IF NOT EXISTS sync_device_list_hidden(
           device_id TEXT PRIMARY KEY, hidden_at INTEGER NOT NULL,
           FOREIGN KEY(device_id) REFERENCES sync_devices(id)
@@ -229,7 +233,7 @@ class SyncStore:
         if updated != 1:
             raise AuthError("pairing code already used")
 
-    def pair_device(self, code: str, device_name: str, source: str) -> PairedDevice:
+    def pair_device(self, code: str, device_name: str, source: str, *, account_identity=None) -> PairedDevice:
         source_bucket = self._begin_pairing_attempt(source)
         now = int(self._clock())
         try:
@@ -238,12 +242,21 @@ class SyncStore:
                 raise AuthError("invalid pairing request")
             device_id = str(uuid.uuid4())
             token = secrets.token_urlsafe(32)
-            with self._pairing_lock, self.conn:
-                self._consume_pairing_code(code, now)
-                self.conn.execute(
-                    "INSERT INTO sync_devices(id,name,token_digest,created_at) VALUES(?,?,?,?)",
-                    (device_id, clean_name, self._token_digest(token), now),
-                )
+            with self._pairing_lock:
+                self.conn.execute("BEGIN IMMEDIATE")
+                try:
+                    self._consume_pairing_code(code, now)
+                    self.conn.execute(
+                        "INSERT INTO sync_devices(id,name,token_digest,created_at) VALUES(?,?,?,?)",
+                        (device_id, clean_name, self._token_digest(token), now),
+                    )
+                    if account_identity is not None:
+                        self._bind_account(AuthContext(device_id), account_identity)
+                    self.conn.execute("COMMIT")
+                except Exception:
+                    if self.conn.in_transaction:
+                        self.conn.execute("ROLLBACK")
+                    raise
         except Exception:
             self._finish_pairing_attempt(source_bucket, succeeded=False)
             raise
@@ -308,6 +321,7 @@ class SyncStore:
         requested_pc_instance_id: str,
         server_pc_instance_id: str,
         source: str,
+        *, account_identity=None,
     ) -> PairedDevice:
         source_bucket = self._begin_pairing_attempt(source)
         now = int(self._clock())
@@ -353,6 +367,8 @@ class SyncStore:
                             or not hmac.compare_digest(current["token_digest"], candidate_digest)
                         ):
                             raise AuthError("invalid, expired, or already-used recovery code")
+                        if account_identity is not None:
+                            self._bind_account(AuthContext(expected_device_id), account_identity)
                         self.conn.execute("COMMIT")
                     else:
                         updated = self.conn.execute(
@@ -366,6 +382,8 @@ class SyncStore:
                         if updated != 1 or activated != 1:
                             raise AuthError("invalid, expired, or already-used recovery code")
                         self.conn.execute("DELETE FROM sync_device_list_hidden WHERE device_id=?", (expected_device_id,))
+                        if account_identity is not None:
+                            self._bind_account(AuthContext(expected_device_id), account_identity)
                         self.conn.execute("COMMIT")
                 except Exception:
                     if self.conn.in_transaction:
@@ -478,6 +496,33 @@ class SyncStore:
         if row is None or row["revoked_at"] is not None or not hmac.compare_digest(row["token_digest"], digest):
             raise AuthError("unauthorized device")
         return AuthContext(row["id"])
+
+    def _bind_account(self, auth: AuthContext, identity) -> None:
+        self._ensure_active(auth)
+        row = self.conn.execute("SELECT issuer,subject FROM sync_device_accounts WHERE device_id=?", (auth.device_id,)).fetchone()
+        if row is not None and (row["issuer"] != identity.issuer or row["subject"] != identity.subject):
+            raise AuthError("pc_account_mismatch")
+        self.conn.execute("INSERT OR IGNORE INTO sync_device_accounts(device_id,issuer,subject) VALUES(?,?,?)",
+                          (auth.device_id, identity.issuer, identity.subject))
+
+    def bind_account(self, auth: AuthContext, identity) -> None:
+        with self._pairing_lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._bind_account(auth, identity)
+                self.conn.execute("COMMIT")
+            except Exception:
+                if self.conn.in_transaction:
+                    self.conn.execute("ROLLBACK")
+                raise
+
+    def require_account_binding(self, auth: AuthContext, identity) -> None:
+        self._ensure_active(auth)
+        row = self.conn.execute("SELECT issuer,subject FROM sync_device_accounts WHERE device_id=?", (auth.device_id,)).fetchone()
+        if row is None:
+            raise AuthError("account_binding_required")
+        if row["issuer"] != identity.issuer or row["subject"] != identity.subject:
+            raise AuthError("pc_account_mismatch")
 
     def bind_tls_identity(self, auth: AuthContext, spki_sha256: str) -> None:
         normalized = spki_sha256.strip().lower()

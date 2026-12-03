@@ -1,6 +1,6 @@
 [package]
 name = "desktop-scaffold"
-version = "2.5.30"
+version = "2.5.31"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"

@@ -594,6 +594,7 @@ async fn start_with_intent(
         .env("MOADOOM_ACCOUNT_ISSUER", &session.issuer)
         .env("MOADOOM_ACCOUNT_SUBJECT", &session.subject)
         .env("MOADOOM_ACCOUNT_EXPIRES_AT", session.expires.to_string())
+        .env("MOADOOM_CENTRAL_PUBLISHABLE_KEY", crate::account_session::configuration()?.1)
         .env("PYTHONUTF8", "1")
         .env(
             "INSURANCE_AI_API_SECRET_FILE",

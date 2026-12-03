@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "local-engine"))
 
 from lan_sync.admin import tls_rollover_ready
-from lan_sync.app import create_app
+from mobile_account_test_helpers import create_app
 from lan_sync.certificate import ensure_certificate
 
 
@@ -75,7 +75,8 @@ def verified_post(host: str, port: int, path: str, body: dict, expected_spki: st
         serialization.PublicFormat.SubjectPublicKeyInfo,
     )
     assert hashlib.sha256(spki).hexdigest() == expected_spki
-    headers = {"Content-Type": "application/json"}
+    from mobile_account_test_helpers import TOKEN
+    headers = {"Content-Type": "application/json", "X-Moadoom-Account-Token": TOKEN}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     connection.request("POST", path, body=json.dumps(body).encode(), headers=headers)

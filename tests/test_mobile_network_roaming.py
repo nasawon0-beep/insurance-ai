@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "local-engine"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from lan_sync.app import create_app  # noqa: E402
+from mobile_account_test_helpers import create_app  # noqa: E402
 from lan_sync.certificate import ensure_certificate  # noqa: E402
 from lan_sync.store import SyncStore  # noqa: E402
 from test_ip_continuity_tls_e2e import SyntheticTlsServer, verified_post  # noqa: E402

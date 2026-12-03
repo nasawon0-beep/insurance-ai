@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-engine"))
-from fastapi.testclient import TestClient
-from lan_sync.app import create_app
+from mobile_account_test_helpers import TestClient
+from mobile_account_test_helpers import create_app
 
 
 class LanSyncApiTest(unittest.TestCase):

@@ -3,13 +3,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from fastapi.testclient import TestClient
+from mobile_account_test_helpers import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "local-engine"))
 
 from lan_sync.admin import tls_rollover_ready
-from lan_sync.app import create_app
+from mobile_account_test_helpers import create_app
 from lan_sync.certificate import ensure_certificate
 
 
