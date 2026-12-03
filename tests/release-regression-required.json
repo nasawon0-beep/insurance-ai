@@ -1,4 +1,10 @@
 [
+  "tests/test_assistant.py",
+  "tests/test_lan_sync.py",
+  "tests/test_lan_sync_api.py",
+  "tests/test_business_reset.py",
+  "tests/test_business_restore.py",
+  "tests/test_business_sync_restart.py",
   "control-server/tests/test_control.py",
   "tests/test_account_backup_binding.py",
   "tests/test_account_isolation_boundary.py",

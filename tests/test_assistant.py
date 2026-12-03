@@ -601,3 +601,29 @@ def test_explicit_unknown_customer_does_not_reuse_previous_customer(client):
     response = client.post("/assistant/ask", json={"question": "문해솔 고객의 월 보험료는?",
         "history":[{"role":"user","content":"한가람 고객의 월 보험료는?"}]}).json()
     assert response["no_data"] and not response["used_customers"] and "42,000" not in response["answer"]
+
+
+def test_consultation_answers_each_requested_scope(client):
+    person = _seed_customer(client, name="한가람")
+    _seed_policy(client, person["id"], product_name="푸른건강", premium=45000, status="ACTIVE")
+    _seed_policy(client, person["id"], product_name="노을건강", premium=145000, status="ACTIVE")
+    rows = [{"name": "일반암 진단비", "current": "1,500만원", "recommended": "4,000만원"},
+            {"name": "유사암 진단비", "current": "0원", "recommended": "500만원"}]
+    client.post(f"/customers/{person['id']}/consultations", json={
+        "title": "보장분석", "coverage_json": json.dumps(rows, ensure_ascii=False)}).raise_for_status()
+
+    def ask(question):
+        result = client.post("/assistant/ask", json={"customer_id": person["id"], "question": question})
+        result.raise_for_status()
+        return result.json()["answer"]
+
+    reversed_order = ask("일반암 진단비 부족액과 유지 중인 계약 건수를 알려줘.")
+    assert "2건" in reversed_order and "부족액 25,000,000원" in reversed_order
+    multiple = ask("유지 중인 계약 건수와 월 보험료, 일반암과 유사암의 가입금액을 함께 보여줘.")
+    assert all(s in multiple for s in ("2건", "190,000원", "가입금액 15,000,000원", "가입금액 0원"))
+    paid = ask("한 달에 보험료 얼마 내고, 일반암은 얼마나 보장돼?")
+    assert all(s in paid for s in ("월납 환산", "190,000원", "실제 출금액은 납입 내역", "가입금액 15,000,000원"))
+    scoped = ask("푸른건강의 월 보험료와 고객 전체의 일반암 진단비 부족액을 같이 알려줘.")
+    assert "45,000원" in scoped and "25,000,000원" in scoped and "190,000원" not in scoped
+    restricted = ask("푸른건강의 월 보험료와 이 상품의 일반암 부족액을 알려줘.")
+    assert "45,000원" in restricted and "계산할 수 없습니다" in restricted and "25,000,000원" not in restricted

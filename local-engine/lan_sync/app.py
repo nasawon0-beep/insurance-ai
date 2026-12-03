@@ -138,7 +138,9 @@ def create_app(
                 detail="pairing temporarily unavailable",
                 headers={"Retry-After": str(exc.retry_after)},
             ) from exc
-        except (AuthError, ValidationError) as exc:
+        except ValidationError as exc:
+            raise HTTPException(status_code=409 if str(exc) == 'business_reset_sync_hold' else 422, detail=str(exc)) from exc
+        except AuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
     @app.post("/v1/recover")
@@ -168,7 +170,9 @@ def create_app(
                 detail="recovery temporarily unavailable",
                 headers={"Retry-After": str(exc.retry_after)},
             ) from exc
-        except (AuthError, ValidationError) as exc:
+        except ValidationError as exc:
+            raise HTTPException(status_code=409 if str(exc) == 'business_reset_sync_hold' else 422, detail=str(exc)) from exc
+        except AuthError as exc:
             raise HTTPException(status_code=401, detail="recovery denied") from exc
 
     @app.post("/v1/sync")

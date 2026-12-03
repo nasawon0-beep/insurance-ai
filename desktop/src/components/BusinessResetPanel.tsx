@@ -51,7 +51,7 @@ export default function BusinessResetPanel({ visible = true, fetcher = engineFet
       <h3 id="business-reset-title">전체 데이터 초기화</h3>
       <p>삭제: 이 PC의 고객·계약·상담·분석결과와 관련 동기화 자료.</p>
       <p>유지: 로그인·이용권·등록 휴대폰·기기 인증·암호화 키·원본 PDF·백업·보안 감사 기록.</p>
-      <p className="mc-attention">휴대폰 자료는 지우지 않습니다. 새 PC 업무공간은 PC만 사용하며, 휴대폰 동기화 재개는 백업 영역에서 초기화 전 업무를 복원한 뒤 선택할 수 있습니다.</p>
+      <p className="mc-attention">휴대폰 자료는 지우지 않습니다. 초기화 후에는 동기화를 중지합니다. 모바일 연결에서 ‘현재 자료로 휴대폰 다시 연결’을 선택하거나, 백업 영역에서 초기화 전 업무를 복원할 수 있습니다.</p>
       <p>암호화된 안전 백업을 만든 뒤 처리합니다. 초기화 후 화면을 새로 불러옵니다.</p>
       <label>계속하려면 ‘초기화’를 정확히 입력하세요.
         <input aria-label="초기화 확인 입력" value={confirmation} disabled={busy} autoComplete="off" onChange={e => setConfirmation(e.currentTarget.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", font: "inherit", margin: "8px 0" }} />

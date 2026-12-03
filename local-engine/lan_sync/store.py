@@ -199,6 +199,7 @@ class SyncStore:
         return hashlib.pbkdf2_hmac("sha256", code.encode(), bytes.fromhex(salt), 120_000).hex()
 
     def create_pairing_code(self, pc_name: str, ttl_seconds: int = 300) -> PairingCode:
+        self._ensure_business_sync()
         if not pc_name.strip() or ttl_seconds < 1:
             raise ValidationError("invalid pairing request")
         code = f"{secrets.randbelow(1_000_000):06d}"
@@ -245,6 +246,7 @@ class SyncStore:
             with self._pairing_lock:
                 self.conn.execute("BEGIN IMMEDIATE")
                 try:
+                    self._ensure_business_sync()
                     self._consume_pairing_code(code, now)
                     self.conn.execute(
                         "INSERT INTO sync_devices(id,name,token_digest,created_at) VALUES(?,?,?,?)",
@@ -288,6 +290,7 @@ class SyncStore:
         pc_instance_id: str,
         ttl_seconds: int = 120,
     ) -> RecoveryCode:
+        self._ensure_business_sync()
         valid_instance = len(pc_instance_id) == 32 and all(
             character in "0123456789abcdef" for character in pc_instance_id
         )
@@ -339,6 +342,7 @@ class SyncStore:
             with self._pairing_lock:
                 self.conn.execute("BEGIN IMMEDIATE")
                 try:
+                    self._ensure_business_sync()
                     rows = self.conn.execute(
                         "SELECT digest,salt,target_device_id,pc_instance_id,expires_at,used_at,completed_token_digest "
                         "FROM sync_recovery_codes WHERE expires_at>=?",

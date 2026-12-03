@@ -32,7 +32,7 @@ class BusinessResetActivityMiddleware:
     def __init__(self,app):self.app=app
     async def __call__(self,scope,receive,send):
         if scope['type']!='http':return await self.app(scope,receive,send)
-        is_reset=scope.get('method')=='POST' and scope.get('path') in {'/business/reset','/business/reset/restore'}
+        is_reset=scope.get('method')=='POST' and scope.get('path') in {'/business/reset','/business/reset/restore','/business/reset/restart-sync'}
         guard=REQUESTS.reset() if is_reset else REQUESTS.work()
         try:
             with guard:

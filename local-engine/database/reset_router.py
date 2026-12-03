@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter,Depends,HTTPException,Request
 from pydantic import BaseModel,StrictBool
 from .db import connect,resolve_db_path
-from .business_reset import reset_business_data,sync_is_held,restore_business_data,RESULT_KEY,RESTORE_KEY
+from .business_reset import reset_business_data,sync_is_held,restore_business_data,restart_business_sync,business_counts,RESULT_KEY,RESTORE_KEY,RESTART_KEY,HOLD_KEY
 from .reset_activity import REQUESTS
 
 def authorized(request:Request):
@@ -36,6 +36,9 @@ class ResetInput(BaseModel):
 class RestoreInput(ResetInput):
     backup_filename:str
 
+class RestartSyncInput(ResetInput):
+    expected_reset_id:str
+
 @router.get('/status')
 def status():
     conn=connect()
@@ -46,7 +49,28 @@ def status():
         candidate=receipt.get('backup_filename') if held and receipt.get('backup_sha256') else None
         restored=conn.execute('SELECT value FROM app_settings WHERE key=?',(RESTORE_KEY,)).fetchone()
         safety=json.loads(restored[0]).get('safety_copy') if restored else None
-        return {'sync_paused':held,'restore_candidate':candidate,'last_restore_safety_copy':safety}
+        reset_id=conn.execute('SELECT value FROM app_settings WHERE key=?',(HOLD_KEY,)).fetchone()
+        restarted=conn.execute('SELECT value FROM app_settings WHERE key=?',(RESTART_KEY,)).fetchone()
+        restart_safety=json.loads(restarted[0]).get('safety_copy') if restarted else None
+        return {'sync_paused':held,'restore_candidate':candidate,'last_restore_safety_copy':safety,
+                'reset_request_id':reset_id[0] if held and reset_id else None,
+                'business_counts':business_counts(conn),'last_sync_restart_safety_copy':restart_safety}
+    finally:conn.close()
+
+@router.post('/restart-sync')
+def restart_sync(body:RestartSyncInput):
+    if not REQUESTS.resetting:
+        raise HTTPException(status_code=409,detail='안전한 작업 중지 상태를 확인하지 못했습니다.')
+    conn=connect()
+    try:
+        with mobile_port_guard():
+            return restart_business_sync(conn,confirmation=body.confirmation,confirmed=body.confirmed,
+                request_id=body.request_id,expected_reset_id=body.expected_reset_id,
+                backup_directory=resolve_db_path().parent/'backups')
+    except ValueError as error:
+        raise HTTPException(status_code=422,detail='현재 자료·백업·초기화 상태를 확인하지 못했습니다. 자료는 변경하지 않았습니다.') from error
+    except Exception as error:
+        raise HTTPException(status_code=409,detail='다시 연결을 준비하지 못했습니다. 작업과 휴대폰 연결이 중지됐는지 확인해 주세요. 자료는 유지됩니다.') from error
     finally:conn.close()
 
 @router.post('/restore')

@@ -12,8 +12,14 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-# Profiles are deliberate: only legacy positive customers receive account_bound_ci.
+# Profiles are deliberate: legacy positive business API tests receive account_bound_ci.
 ENGINE = {
+    'tests/test_assistant.py': 'account-positive',
+    'tests/test_lan_sync.py': 'independent',
+    'tests/test_lan_sync_api.py': 'independent',
+    'tests/test_business_reset.py': 'legacy-fixtures',
+    'tests/test_business_restore.py': 'legacy-fixtures',
+    'tests/test_business_sync_restart.py': 'legacy-fixtures',
     'tests/test_account_backup_binding.py': 'independent',
     'tests/test_account_isolation_boundary.py': 'independent',
     'tests/test_account_maintenance_adapter.py': 'independent',
@@ -57,7 +63,7 @@ def validate_selection(root=ROOT):
         if not (root / name).is_file():
             raise RuntimeError('CI_REQUIRED_INPUT_MISSING:' + name)
     assert ENGINE['tests/test_customers_api.py'] == 'account-positive'
-    assert all(profile != 'account-positive' for name, profile in ENGINE.items() if name != 'tests/test_customers_api.py')
+    assert {name for name, profile in ENGINE.items() if profile == 'account-positive'} == {'tests/test_customers_api.py', 'tests/test_assistant.py'}
 
 
 def export_diagnostic(destination, name, text, evidence, returncode):

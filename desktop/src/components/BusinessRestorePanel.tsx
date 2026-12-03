@@ -53,11 +53,12 @@ export default function BusinessRestorePanel({ fetcher = engineFetch, onRestored
     {held && <>
       <p>초기화 후 PC만 사용 중입니다. 휴대폰 자료와 등록은 유지됩니다.</p>
       <div className="mc-choices">
+        <a href="#business-sync-restart">현재 PC 자료로 휴대폰 다시 연결</a>
         <button disabled={busy} onClick={() => setPcOnly(true)}>PC만 계속 사용</button>
         <button disabled={busy || !candidate} onClick={() => { setConfirmation(""); setError(null); dialog.current?.showModal(); cancel.current?.focus(); }} className="mc-primary">초기화 전 업무 복원</button>
       </div>
       {pcOnly && <p role="status">PC 업무를 계속할 수 있습니다. 휴대폰 동기화는 중지 상태를 유지합니다.</p>}
-      {!candidate && <p>검증 가능한 초기화 백업이 없습니다. 동기화를 임의로 재개하지 않습니다.</p>}
+      {!candidate && <p>검증 가능한 초기화 전 백업이 없어 과거 자료로 복원할 수 없습니다. 현재 PC 자료를 기준으로 다시 연결하려면 모바일 연결에서 선택하세요.</p>}
     </>}
     {!held && safety && <p role="status">업무 복원 완료. 휴대폰 연결은 모바일 연결에서 다시 시작하세요.</p>}
     {safety && <details><summary>복원 직전 자료의 안전 사본</summary><p>{safety}</p><p>별도 보관된 암호화 사본입니다. 신규 자료를 자동 병합하지 않습니다. 이 사본의 선택 복원은 별도 검토가 필요합니다.</p></details>}

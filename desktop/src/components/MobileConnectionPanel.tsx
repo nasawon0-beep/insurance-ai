@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { engineFetch } from "../engine";
+import BusinessSyncRestartPanel from "./BusinessSyncRestartPanel";
+import { parseBusinessSyncStatus, type BusinessSyncStatus } from "./businessSyncRestartPolicy.ts";
 import "./MobileConnectionPanel.css";
 import { mobileDeviceDisplayName, mobileStatusPollMs, pairingQrCloseReason } from "./mobileSyncPolicy.ts";
 import { createFirewallPoller, firewallApplyError, firewallQrAllowed, mobileConnectionFailure, type MobileFirewallStatus } from "./mobileFirewallPolicy.ts";
@@ -48,6 +51,15 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
   const [devices, setDevices] = useState<MobileDevice[]>([]);
   const [devicesKnown, setDevicesKnown] = useState(false);
   const [statusKnown, setStatusKnown] = useState(false);
+  const [businessSyncStatus, setBusinessSyncStatus] = useState<BusinessSyncStatus | null>(null);
+  const businessSyncReady = businessSyncStatus?.sync_paused === false;
+  const refreshBusinessSync = useCallback(async () => {
+    try {
+      const response = await engineFetch("/business/reset/status");
+      if (!response.ok) throw new Error("status unavailable");
+      setBusinessSyncStatus(parseBusinessSyncStatus(await response.json()));
+    } catch { setBusinessSyncStatus(null); }
+  }, []);
   const [slow, setSlow] = useState(false);
   const [publicDialog, setPublicDialog] = useState(false);
   const [publicConsentHost, setPublicConsentHost] = useState<string | null>(null);
@@ -74,7 +86,7 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
     if (!visible || !status.running || (firewallStatus && firewallStatus.networkCategory !== "public")) setPublicConsentHost(null);
     else setPublicConsentHost(previous => previous === status.host ? previous : null);
   }, [visible, status.running, status.host, firewallStatus?.networkCategory]);
-  const qrAllowed = visible && statusKnown && firewallQrAllowed(status.running, firewallStatus, publicConsented) && !firewallBusy;
+  const qrAllowed = visible && businessSyncReady && statusKnown && firewallQrAllowed(status.running, firewallStatus, publicConsented) && !firewallBusy;
   const pairingGeneration = useRef(0);
   const invalidatePairing = useCallback(() => {
     pairingGeneration.current++;
@@ -125,6 +137,7 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
   }, [visible, statusKnown, status.starting, busy]);
 
   const refresh = useCallback(async () => {
+    await refreshBusinessSync();
     const next = await invoke<MobileSyncStatus>("mobile_sync_status");
     setStatus(next);
     setStatusKnown(true);
@@ -136,7 +149,7 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
     }
     const preference = await invoke<MobileStartupPreference>("mobile_sync_startup_preference");
     setRestoreOnAppStart(preference.restoreOnAppStart);
-  }, []);
+  }, [refreshBusinessSync]);
 
   useEffect(() => {
     if (!visible) return;
@@ -148,10 +161,11 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
   useEffect(() => {
     if (pollMs === null) return;
     const timer = window.setInterval(() => {
+      void refreshBusinessSync();
       void invoke<MobileSyncStatus>("mobile_sync_status").then((next) => { setStatus(next); setStatusKnown(true); }).catch(() => setStatusKnown(false));
     }, pollMs);
     return () => window.clearInterval(timer);
-  }, [pollMs]);
+  }, [pollMs, refreshBusinessSync]);
 
   // QR 표시 중: 1초마다 만료 확인, 4초마다 새 기기 등록 여부 확인.
   useEffect(() => {
@@ -204,6 +218,7 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
     setNotice("모바일 연결 서버를 중지했습니다. Windows 허용은 상세 정보에서 별도로 해제할 수 있습니다.");
   });
   const withNetworkNotice = (action: () => unknown) => {
+    if (!businessSyncReady) { setError("PC 초기화 후 연결 방법을 먼저 선택하거나 동기화 상태를 다시 확인해 주세요."); return; }
     if (firewallStatus?.networkCategory === "public" && !publicConsented) { setPublicDialog(true); return; }
     void action();
   };
@@ -301,7 +316,9 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
     && (firewallStatus.networkCategory === "private" || (firewallStatus.networkCategory === "public" && publicConsented)) && firewallStatus.canApply
     && !firewallStatus.qa && !firewallStatus.lastError && !firewallStatus.ruleReady
     && ["missing", "disabled", "outdated", "ineffective"].includes(firewallStatus.ruleState);
-  const nextStep = slow
+  const nextStep = !businessSyncReady
+    ? businessSyncStatus?.sync_paused ? "PC 초기화 후 동기화가 중지되어 있습니다. 위에서 현재 자료로 다시 연결하거나 초기화 전 자료 복원을 선택하세요." : "PC 자료의 동기화 상태를 확인할 수 없습니다. 상세 정보에서 상태를 다시 확인하세요."
+    : slow
     ? "응답이 늦습니다. Windows 승인 창을 확인하고 아래 상세 정보에서 상태를 다시 확인하세요."
     : busy ? "요청을 처리하고 있습니다. Windows 승인 창이 열렸다면 승인 또는 취소해 주세요."
     : !statusKnown ? "연결 상태를 확인할 수 없으면 아래 상세 정보에서 ‘상태 다시 확인’을 눌러 주세요."
@@ -325,14 +342,15 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
       <div style={{ marginBottom: 8 }}><b>모바일 연결</b></div>
       <p>휴대폰 앱에서 이 PC와 같은 모아둠 계정으로 로그인한 뒤 QR을 스캔하세요. 휴대폰은 PC 한 대에만 연결됩니다.</p>
       <p style={{ fontSize: "0.9375rem", lineHeight: 1.7 }}>같은 Wi-Fi 또는 핫스팟 연결 → 연결 시작 → QR로 폰 연결</p>
+      <BusinessSyncRestartPanel status={businessSyncStatus} activeDevices={activeDevices} />
       <p role="status" style={{ fontSize: "0.9375rem" }}><b className={devicesKnown && activeDevices > 0 ? "mc-registered" : ""}>{devicesKnown ? `등록된 휴대폰 ${activeDevices}대` : "등록 기기 목록 확인 필요"}</b>
         <span style={{ color: "var(--color-text-primary)" }}> · {statusKnown ? status.running ? "PC 연결 기능 켜짐" : status.starting ? slow ? "연결 시작 지연" : "연결 준비 중" : "PC 연결 기능 꺼짐" : "PC 상태 확인 필요"}</span>
       </p>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
-        {!status.running && <div className="mc-action"><button className="mc-primary" disabled={busy || !statusKnown || status.starting} onClick={() => withNetworkNotice(start)}>연결 시작</button><span>PC에서 연결 준비</span></div>}
+        {!status.running && <div className="mc-action"><button className="mc-primary" disabled={busy || !businessSyncReady || !statusKnown || status.starting} onClick={() => withNetworkNotice(start)}>연결 시작</button><span>PC에서 연결 준비</span></div>}
         {status.running && <div className="mc-action"><button disabled={busy} onClick={() => void stop()}>연결 중지</button><span>PC 연결 기능 끄기</span></div>}
-        <div className="mc-action"><button className="mc-primary" disabled={busy || (!qrAllowed && !(firewallStatus?.networkCategory === "public" && !publicConsented))} onClick={() => withNetworkNotice(createQr)}>QR로 폰 연결</button><span>휴대폰 카메라로 등록</span></div>
-        <div className="mc-action"><button title="QR 대신 직접 입력할 1회용 코드 만들기" disabled={busy || (!qrAllowed && !(firewallStatus?.networkCategory === "public" && !publicConsented))} onClick={() => withNetworkNotice(createCode)}>새 기기 등록 코드</button><span>카메라 없이 직접 입력</span></div>
+        <div className="mc-action"><button className="mc-primary" disabled={busy || !businessSyncReady || (!qrAllowed && !(firewallStatus?.networkCategory === "public" && !publicConsented))} onClick={() => withNetworkNotice(createQr)}>QR로 폰 연결</button><span>휴대폰 카메라로 등록</span></div>
+        <div className="mc-action"><button title="QR 대신 직접 입력할 1회용 코드 만들기" disabled={busy || !businessSyncReady || (!qrAllowed && !(firewallStatus?.networkCategory === "public" && !publicConsented))} onClick={() => withNetworkNotice(createCode)}>새 기기 등록 코드</button><span>카메라 없이 직접 입력</span></div>
       </div>
       {firewallStatus?.networkCategory !== "public" && (!qrAllowed || busy) && <p className="mc-attention" role="status">{nextStep}</p>}
       {needsPermission && <button className="mc-primary" disabled={busy || firewallBusy} onClick={() => void firewall(true)}>휴대폰 연결 허용</button>}

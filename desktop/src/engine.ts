@@ -62,6 +62,7 @@ const LONG_RUNNING_PATH_PREFIXES = [
   "/parse/pdf",
   "/import/preview",
   "/import/commit",
+  "/business/reset/restart-sync",
 ];
 let secretPromise: Promise<string> | null = null;
 let recoveryPromise: Promise<void> | null = null;
