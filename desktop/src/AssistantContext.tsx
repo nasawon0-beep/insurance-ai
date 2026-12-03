@@ -15,12 +15,15 @@ async function api(path: string, init?: RequestInit) {
 }
 
 type UsedCustomer = { id: string; name: string };
+type CustomerChoice = { id: string; label: string };
 export type Message = {
   role: "user" | "assistant";
   content: string;
   used_customers?: UsedCustomer[];
   no_data?: boolean;
   pending?: boolean;
+  choices?: CustomerChoice[];
+  originalQuestion?: string;
   response_log?: {
     route: "db_direct" | "local_llm" | "rag" | string;
     elapsed_ms: number;
@@ -97,16 +100,9 @@ async function resolveCustomerIdFromQuestion(question: string): Promise<string |
     const customers = Array.isArray(res?.customers) ? (res.customers as CustomerSearchResult[]) : [];
     if (!customers.length) continue;
 
-    const exact = customers.find((c) => normalizeName(c.name ?? "") === normalizeName(candidate));
-    if (exact?.id) return exact.id;
-
-    const contained = customers.find((c) => {
-      const name = normalizeName(c.name ?? "");
-      return name.length >= 2 && (question.includes(name) || name.includes(candidate));
-    });
-    if (contained?.id) return contained.id;
-
-    if (customers.length === 1 && customers[0].id) return customers[0].id;
+    const exact = customers.filter((c) => normalizeName(c.name ?? "") === normalizeName(candidate));
+    if (exact.length > 1 || customers.length >= 5) return undefined;
+    if (exact.length === 1 && question.includes(exact[0].name ?? candidate)) return exact[0].id;
   }
   return undefined;
 }
@@ -118,7 +114,7 @@ type AssistantContextType = {
   err: string | null;
   setErr: (err: string | null) => void;
   pendingTasks: number;
-  sendQuestion: (question: string, history: Message[]) => Promise<void>;
+  sendQuestion: (question: string, history: Message[], choice?: CustomerChoice) => Promise<void>;
   clearMessages: () => void;
 };
 
@@ -157,6 +153,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             used_customers: res.used_customers ?? [],
             no_data: !!res.no_data,
             response_log: res.response_log,
+            choices: res.customer_choices,
+            originalQuestion: task.question,
           };
 
           // 작업 완료
@@ -209,9 +207,24 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     }
   }, [tasks, pendingTasks]);
 
-  const sendQuestion = useCallback(async (question: string, history: Message[]) => {
-    const trimmedQuestion = question.trim();
+  const sendQuestion = useCallback(async (question: string, history: Message[], choice?: CustomerChoice) => {
+    let trimmedQuestion = question.trim();
     if (!trimmedQuestion) return;
+    const clarification = history[history.length - 1];
+    if (!choice && clarification?.choices && clarification.originalQuestion) {
+      const birth = trimmedQuestion.match(/^(\d{4})(?:[-./년 ]?(\d{2})[-./월 ]?(\d{2}))?(?:년생|생|일|이요|요)?[.!]?$/);
+      if (birth) {
+        const date = birth[2] ? [birth[1], birth[2], birth[3]].join("-") : birth[1];
+        const matches = clarification.choices.filter(c => c.label.split(" · ")[1]?.startsWith(date));
+        if (matches.length === 1) {
+          choice = matches[0];
+          trimmedQuestion = clarification.originalQuestion;
+        } else {
+          setErr("생년월일만으로 고객을 특정할 수 없습니다. 위 목록에서 고객을 선택해 주세요.");
+          return;
+        }
+      }
+    }
 
     const historyForAPI = history.slice(-6).map((m) => ({ role: m.role, content: m.content }));
     
@@ -221,7 +234,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     // 사용자 메시지와 진행 표시를 즉시 추가
     setMessages((prev) => [
       ...prev,
-      { role: "user", content: trimmedQuestion },
+      { role: "user", content: choice ? choice.label + " · " + trimmedQuestion : trimmedQuestion },
       { role: "assistant", content: "고객 정보 확인 중...", pending: true, id: placeholderId } as Message & { id: string },
     ]);
     setErr(null);
@@ -239,6 +252,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         id: taskId,
         placeholder_id: placeholderId,
         question: trimmedQuestion,
+        customer_id: choice?.id,
         history: historyForAPI,
         status: "pending",
       },

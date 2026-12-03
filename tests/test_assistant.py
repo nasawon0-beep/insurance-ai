@@ -543,3 +543,53 @@ def test_customer_db_premium_question_skips_llm(client, monkeypatch):
     body = r.json()
     assert body["model"] == "db_direct"
     assert "70,000원" in body["answer"]
+
+
+def test_qualified_contract_facts_and_model_free_total(client, monkeypatch):
+    from database import assistant
+    monkeypatch.setattr(assistant, "_resolve_assistant_model", lambda *a, **kw: pytest.fail("numeric lookup used Ollama"))
+    cid = _seed_customer(client, name="한가람")["id"]
+    for name, status, document, amount, cycle, end in [
+        ("푸른건강", "ACTIVE", "CONFIRMED", 42000, "MONTHLY", "2031-06-30"),
+        ("보라안심", "ACTIVE", "CONFIRMED", 216000, "YEARLY", "2034-09-30"),
+        ("옛계약", "LAPSED", "CONFIRMED", 99000, "MONTHLY", "2029-01-01"),
+        ("새제안", "ACTIVE", "PROPOSED", 88000, "MONTHLY", "2028-01-01"),
+    ]:
+        _seed_policy(client, cid, product_name=name, status=status, document_status=document,
+                     premium=amount, payment_cycle=cycle, end_date=end)
+    def ask(q):
+        return client.post("/assistant/ask", json={"question":q, "customer_id":cid}).json()["answer"]
+    assert "2건" in ask("지금 유지 중인 계약만 몇 건이야?")
+    assert "2034-09-30" in ask("보라안심 만기일은?")
+    assert "2031" not in ask("없는상품 만기는?")
+    assert "2028" not in ask("새제안 만기는?")
+    mixed = ask("월 보험료와 가장 빠른 만기를 같이 알려줘")
+    assert "60,000원" in mixed and "2031-06-30" in mixed
+    total = client.post("/assistant/ask", json={"question":"월 보험료 다 합치면 얼마야?"}).json()
+    assert total["route"] == "db_direct" and "60,000원" in total["answer"]
+
+
+def test_same_name_confirmation_applies_to_every_route(client):
+    first = _seed_customer(client, name="서다온", birth_date="1971-02-10")
+    second = _seed_customer(client, name="서다온", birth_date="1992-09-30")
+    for c, amount in [(first, 9000), (second, 19000)]:
+        _seed_policy(client, c["id"], premium=amount, payment_cycle="MONTHLY")
+    for question in ["서다온 보험료 얼마야?", "서다온 상담 요약", "서다온 약관상 면책은?"]:
+        reply = client.post("/assistant/ask", json={"question": question}).json()
+        assert {c["id"] for c in reply["customer_choices"]} == {first["id"], second["id"]}
+        assert "누구" in reply["answer"] and "원" not in reply["answer"]
+    chosen = client.post("/assistant/ask", json={"question":"서다온 보험료", "customer_id":second["id"]}).json()
+    assert "19,000원" in chosen["answer"] and [c["id"] for c in chosen["used_customers"]] == [second["id"]]
+
+
+@pytest.mark.parametrize(("current","goal","expected"), [
+    ("2,000만원", "5,000만원", "30,000,000원"), ("1억", "3천만원", "부족액 0원"),
+    ("-", "5천만원", "계산할 수 없습니다"), ("0원", "3천만원", "30,000,000원"),
+    ("100만원", None, "계산할 수 없습니다"),
+])
+def test_shortfall_uses_known_won_and_the_named_rider(current, goal, expected):
+    from database.assistant_facts import shortfall_answer
+    rows = [{"name":"암진단비","current":current,"recommended":goal},
+            {"name":"유사암진단비","current":"5만원","recommended":"10만원"}]
+    reply = shortfall_answer("암진단비 부족액 얼마야?", "가상", rows)
+    assert expected in reply and "유사암" not in reply

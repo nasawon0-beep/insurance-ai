@@ -24,7 +24,7 @@ import urllib.request
 from datetime import date, timedelta
 from typing import Any, Optional
 
-from . import policy_coverages, repo
+from . import assistant_facts, policy_coverages, repo
 from utils.ollama_helper import get_configured_ollama_model, get_ollama_base_url
 
 logger = logging.getLogger(__name__)
@@ -645,8 +645,24 @@ def _format_coverage_amount(value: Any) -> str:
     return text or "미상"
 
 
-def _latest_coverage_items(conn, customer_id: str) -> list[dict]:
-    """최근 상담의 coverage_json을 파싱해 보장 항목만 반환한다."""
+def _latest_coverage_items(conn, customer_id: str, *, moadoom_basis: bool = False) -> list[dict]:
+    """Use the saved analysis revision; older installations kept rows in consultations."""
+    from .coverage import get_analysis_response
+    analysis = get_analysis_response(conn, customer_id)
+    if analysis:
+        rows = analysis.get("report_rows") or []
+        if rows and not moadoom_basis:
+            return [{**r, "name": r.get("source_coverage_name") or r.get("name"), "basis": "보험사 원본",
+                     "current": r.get("amount_text") or r.get("amount"), "current_amount": r.get("amount"),
+                     "recommended": r.get("recommended_amount_text") or r.get("recommended_amount"),
+                     "status": r.get("source_status")} for r in rows]
+        calculated = [{**r, "name": r["coverage_name"], "current": r.get("current_amount"),
+                       "recommended": r.get("recommended_amount"), "basis": "모아둠 기준"}
+                      for group in analysis.get("categories", []) for r in group["items"]]
+        if calculated:
+            return calculated
+    if moadoom_basis:
+        return []
     for k in repo.list_consultations(conn, customer_id):
         cj = k.get("coverage_json")
         if not cj:
@@ -703,9 +719,10 @@ def _policy_line(policy: dict) -> str:
         "연납" if _is_yearly(policy.get("payment_cycle")) else "월납"
     )
     end = policy.get("end_date") or "만기미상"
+    status = {"ACTIVE": "유지", "LAPSED": "실효", "CANCELLED": "해지", "EXPIRED": "만기"}.get(policy.get("status"), policy.get("status") or "상태 미입력")
     return (
         f"{policy.get('insurer') or '?'} / {policy.get('product_name') or '?'} / "
-        f"{cyc} {_format_money(prem)} / 만기 {end} / {policy.get('status') or '?'}"
+        f"{cyc} {_format_money(prem)} / 만기 {end} / {status}"
     )
 
 
@@ -867,11 +884,14 @@ def _serialize_history(history: Optional[list]) -> str:
     return "\n".join(lines)
 
 
-def _rag_answer(question: str) -> dict:
+def _rag_answer(question: str, doc_ids: Optional[list[str]] = None) -> dict:
     """약관/RAG 질문은 기본 7B를 사용하고, 14B는 RAG_LLM_MODEL 명시 시에만 쓴다."""
-    from rag.answerer import answer as rag_answer
+    from rag.answerer import ABSTAIN_TEXT, answer as rag_answer
 
-    return rag_answer(question, top_k=4)
+    if doc_ids == []:
+        return {"answer": ABSTAIN_TEXT + " 이 고객의 가입확정 계약에 연결된 약관이 없습니다.",
+                "grounded": False, "abstained": True, "sources": [], "model": "db_direct"}
+    return rag_answer(question, top_k=4, doc_ids=doc_ids)
 
 
 def _response_log(route: str, started: float, model: str, customer_id: Optional[str], fallback: bool) -> dict:
@@ -912,7 +932,7 @@ def _direct_db_answer(conn, question: str, history: Optional[list], customer_id:
     """단순 CRM 조회는 Ollama 없이 즉시 답한다."""
     q = question or ""
     own_only = _is_own_only_question(q)
-    if _has_any_keyword(q, _EXPIRY_KEYWORDS) and any(k in q for k in ("이번 달", "이번달", "이달")) and not customer_id:
+    if _has_any_keyword(q, _EXPIRY_KEYWORDS) and any(k in q for k in ("이번 달", "이번달", "이달")) and not customer_id and not _exact_customer_matches(conn, q, None):
         return {
             "answer": _this_month_expiry_answer(conn),
             "used_customers": [],
@@ -951,18 +971,23 @@ def _direct_db_answer(conn, question: str, history: Optional[list], customer_id:
     if not c:
         return None
     customer_name = c.get("name") or ""
-    policies = _confirmed_policies(conn, customer_id)
+    policies = repo.list_policies(conn, customer_id)
     if own_only:
         policies = [p for p in policies if p.get("is_own")]
-    coverage_items = _latest_coverage_items(conn, customer_id)
-    policy_coverage_answer = _policy_coverage_direct_answer(conn, customer_id, customer_name, q)
-    if policy_coverage_answer:
+    fact = assistant_facts.contract_answer(q, customer_name, policies, monthly_premium=_monthly_premium,
+                                           is_lump_sum=_is_lump_sum, policy_line=_policy_line)
+    coverage_items = [] if fact else _latest_coverage_items(conn, customer_id, moadoom_basis="모아둠" in q)
+    if not fact:
+        fact = assistant_facts.shortfall_answer(q, customer_name, coverage_items)
+    if not fact:
+        fact = _policy_coverage_direct_answer(conn, customer_id, customer_name, q)
+    if fact:
         return {
-            "answer": policy_coverage_answer,
+            "answer": fact,
             "used_customers": [{"id": customer_id, "name": customer_name}],
             "data_scope": "filtered",
             "model": "db_direct",
-            "no_data": False,
+            "no_data": "찾지 못했습니다" in fact or "확인할 수 없습니다" in fact,
             "grounded": True,
             "own_only": own_only,
             "routing_type": "db_direct",
@@ -972,7 +997,7 @@ def _direct_db_answer(conn, question: str, history: Optional[list], customer_id:
         q,
         coverage_block,
         customer_name,
-        policies,
+        [p for p in policies if p.get("document_status", "CONFIRMED") == "CONFIRMED"],
         coverage_items,
         allow_no_match_message=True,
     )
@@ -1001,18 +1026,55 @@ def answer(
     """
     started = time.perf_counter()
     routing_type = route_question(question)
+    if not customer_id:
+        matches = _exact_customer_matches(conn, question, None)
+        if len(matches) > 1 and len({c["name"] for c in matches}) == 1:
+            choices = []
+            for c in matches:
+                phone = re.sub(r"\D", "", str(c.get("phone") or ""))[-4:]
+                label = " · ".join(filter(None, (c["name"], c.get("birth_date") or "생년월일 미입력",
+                                               "연락처 끝 " + phone if phone else None)))
+                choices.append({"id": c["id"], "label": label})
+            return _with_response_log({
+                "answer": "같은 이름의 고객이 여러 명입니다. 누구에 대해 물으셨나요?",
+                "customer_choices": choices, "used_customers": [], "data_scope": "filtered",
+                "model": "db_direct", "routing_type": "db_direct", "grounded": True, "no_data": False,
+            }, _response_log("db_direct", started, "db_direct", None, False))
+        if len(matches) == 1 and routing_type == "rag":
+            customer_id = matches[0]["id"]
+        if not matches and re.match(r"^\s*[가-힣]{2,5}\s*고객(?:님)?의?\s*직업", question):
+            return _with_response_log({"answer": "요청하신 고객을 찾지 못했습니다.", "used_customers": [],
+                                       "model": "db_direct", "routing_type": "db_direct", "data_scope": "filtered",
+                                       "grounded": True, "no_data": True},
+                                      _response_log("db_direct", started, "db_direct", None, False))
+    if customer_id and "메모" in question and routing_type == "summarize":
+        person = repo.get_customer(conn, customer_id)
+        memo = _RRN13_RE.sub("[주민번호 제외]", (person or {}).get("memo") or "").strip()
+        if person and 0 < len(memo) <= 120:
+            return _with_response_log({
+                "answer": f"{person['name']} 고객 메모 · {memo}", "used_customers": [{"id": customer_id, "name": person["name"]}],
+                "data_scope": "filtered", "model": "db_direct", "routing_type": "db_direct", "grounded": True, "no_data": False,
+            }, _response_log("db_direct", started, "db_direct", customer_id, False))
+    if not customer_id and re.fullmatch(r"(?:전체고객의?|모든고객의?)?(?:월납|월)보험료(?:를|는)?(?:다합치면|총합|총액|합계|합산)(?:은|이|가)?(?:얼마(?:야|예요|인가요)?|알려줘)?[?.!]*", re.sub(r"\s", "", question)):
+        owners = conn.execute("SELECT DISTINCT customer_id FROM policies WHERE status='ACTIVE' AND document_status='CONFIRMED'")
+        values = [p for owner in owners for p in _confirmed_policies(conn, owner["customer_id"]) if p.get("status") == "ACTIVE"]
+        missing = any(p["premium"] is None and not _is_lump_sum(p["payment_cycle"]) for p in values)
+        text = ("보험료가 미입력된 계약이 있어 전체 월납 환산액을 확인할 수 없습니다." if missing else
+                f"전체 고객의 유지 중인 계약 월납 환산 보험료는 {sum(map(_monthly_premium, values)):,}원입니다.")
+        return _with_response_log({"answer": text, "used_customers": [], "data_scope": "all", "model": "db_direct",
+                                   "routing_type": "db_direct", "grounded": True, "no_data": missing},
+                                  _response_log("db_direct", started, "db_direct", None, False))
     # 고객 상세 화면에서는 고객명 휴리스틱보다 customer_id 지정 DB 질문을 우선한다.
     if customer_id and _has_any_keyword(question, _DB_QUESTION_KEYWORDS) and routing_type != "rag":
         routing_type = "db_direct"
-    if model is None:
-        if routing_type == "summarize":
-            model = _resolve_assistant_model("ASSISTANT_SUMMARY_LLM_MODEL", SUMMARY_LLM_MODEL, preferred="qwen2.5:3b")
-        else:
-            model = _resolve_assistant_model("ASSISTANT_COMPLEX_LLM_MODEL", COMPLEX_LLM_MODEL)
     own_only = _is_own_only_question(question)
 
     if routing_type == "rag":
-        rag = _rag_answer(question)
+        if customer_id:
+            docs = list(dict.fromkeys(p["document_id"] for p in _confirmed_policies(conn, customer_id) if p.get("document_id")))
+            rag = _rag_answer(question, docs)
+        else:
+            rag = _rag_answer(question)
         return _with_response_log({
             **rag,
             "used_customers": [],
@@ -1020,7 +1082,7 @@ def answer(
             "no_data": bool(rag.get("abstained")) or not bool(rag.get("grounded", True)),
             "own_only": own_only,
             "routing_type": "rag",
-        }, _response_log("rag", started, model, customer_id, False))
+        }, _response_log("rag", started, rag.get("model") or model or COMPLEX_LLM_MODEL, customer_id, False))
 
     if routing_type == "db_direct":
         direct = _direct_db_answer(conn, question, history, customer_id)
@@ -1070,8 +1132,15 @@ def answer(
                     "routing_type": "db_direct",
                 }, _response_log("db_direct", started, "rule_based_db", customer_id, False))
 
+    if model is None:
+        if routing_type == "summarize":
+            model = _resolve_assistant_model("ASSISTANT_SUMMARY_LLM_MODEL", SUMMARY_LLM_MODEL, preferred="qwen2.5:3b")
+        else:
+            model = _resolve_assistant_model("ASSISTANT_COMPLEX_LLM_MODEL", COMPLEX_LLM_MODEL)
     hints = _aggregate_hints(conn)
-    picked = _pick_customers(conn, question, history)
+    picked = [repo.get_customer(conn, customer_id)] if customer_id else _pick_customers(conn, question, history)
+    if customer_id:
+        picked = [c for c in picked if c]
     contact = any(k in question for k in _CONTACT_KEYWORDS)
     summary = _customer_summary(conn, own_only=own_only) if picked is None else _customer_summary(conn, own_only=own_only, customers=picked, with_contact_extra=contact)
     roster = "" if picked is None else "\n\n" + _customer_roster(repo.list_customers(conn, limit=10000))
@@ -1130,7 +1199,7 @@ def answer(
 
     no_data = bool(data.get("no_data"))
     used_customers: list[dict] = []
-    current_question_matches = _exact_customer_matches(conn, question, None)
+    current_question_matches = picked if customer_id else _exact_customer_matches(conn, question, None)
     allowed_names = {
         str(c.get("name") or "").strip()
         for c in current_question_matches
@@ -1164,6 +1233,8 @@ def answer(
                 logger.warning("assistant_unknown_used_customer requested=%s", requested_name)
                 continue
             for hit in hits:
+                if customer_id and hit["id"] != customer_id:
+                    continue
                 if hit["id"] not in seen:
                     seen.add(hit["id"])
                     used_customers.append({"id": hit["id"], "name": hit["name"]})

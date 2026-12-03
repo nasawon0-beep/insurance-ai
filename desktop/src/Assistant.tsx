@@ -2,17 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { useAssistant } from "./AssistantContext";
 
 const EXAMPLES = [
-  "이영희 보험료 얼마 내?",
-  "최유진 만기 언제야?",
+  "월 보험료 다 합치면 얼마야?",
+  "[고객명] 유지 중인 계약만 몇 건이야?",
+  "[고객명] [상품명] 만기는 언제야?",
+  "[고객명] 암진단비가 권장액보다 얼마나 부족해?",
+  "[고객명] 월 보험료와 가장 빠른 만기를 같이 알려줘.",
   "이번 달 생일인 고객 있어?",
   "만기 3개월 안에 오는 계약?",
-  "월 보험료 다 합치면 얼마야?",
   "후속 연락해야 할 사람?",
 ];
 
 export default function AssistantScreen({ onOpenCustomer }: { onOpenCustomer: (id: string) => void }) {
   const { messages, busy, err, sendQuestion, clearMessages } = useAssistant();
   const [input, setInput] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -22,6 +25,15 @@ export default function AssistantScreen({ onOpenCustomer }: { onOpenCustomer: (i
   const send = async (raw?: string) => {
     const question = (raw ?? input).trim();
     if (!question || busy) return;
+    const slot = question.match(/\[(고객명|상품명)\]/);
+    if (slot) {
+      setInput(question);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.setSelectionRange(slot.index!, slot.index! + slot[0].length);
+      });
+      return;
+    }
     
     await sendQuestion(question, messages);
     setInput("");
@@ -111,7 +123,16 @@ export default function AssistantScreen({ onOpenCustomer }: { onOpenCustomer: (i
                 fontSize: "1rem"
               }}
             >
-              <div>{m.content}</div>
+              <div style={{ whiteSpace: "pre-line" }}>{m.content}</div>
+              {m.choices?.length && m.originalQuestion ? (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                  {m.choices.map((choice) => (
+                    <button key={choice.id} disabled={busy} onClick={() => void sendQuestion(m.originalQuestion!, messages, choice)}>
+                      {choice.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               {m.role === "assistant" && m.pending && (
                 <div style={{ marginTop: 8, fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
                   DB 조회 후 필요한 경우 AI 답변을 보강합니다.
@@ -213,6 +234,7 @@ export default function AssistantScreen({ onOpenCustomer }: { onOpenCustomer: (i
 
       <div style={{ display: "flex", gap: 8, background: "var(--color-bg-surface)", borderRadius: 12, border: "1px solid var(--color-border-default)", padding: 8, boxShadow: "var(--shadow-sm)" }}>
         <textarea
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
