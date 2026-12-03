@@ -1,6 +1,6 @@
 # Android account login and single-PC binding
 
-Status: implemented and verified on 2026-12-03; ONEstore upload/resubmission is not complete.
+Status: implemented and verified; ONEstore 1.0.2 uploaded on 2026-12-03 at 12:43:34 KST and review requested at 12:49:08 KST. Visible status: 검증중. Approval and manual release are pending.
 
 ## Product behavior
 
@@ -30,4 +30,5 @@ Status: implemented and verified on 2026-12-03; ONEstore upload/resubmission is 
 - Website privacy notice updated at insurance-ai-updates commit fa17d3e6ebe0b4469ceec62b925119d93960cefa and verified live.
 - Device automation uses synthetic central responses and synthetic customers; actual system credentials, Keystore and pinned TLS are exercised. Physical-phone/Wi-Fi end-to-end and production-data update installation were not performed.
 - Original biometric-only checkpoint 9f42bba73cd7c3f2f2c73126a4721db2c2ca18c3 is superseded; do not upload its old APK.
-- Browser control was stopped by the user's Escape key at APK file selection. Final APK upload and review submission are not confirmed and must be continued from the ONEconsole form.
+- ONEstore upload and resubmission completed after the user resumed browser work. Review instructions PDF attached and product login/connection description updated. Review history: https://dev.onestore.net/dev/apps/product/0001013779/android/verification-history . Deployment is manual after approval; general PC auto-update remains held.
+
