@@ -140,6 +140,7 @@ export function createHandler({env,fetcher=fetch}) {
         const ids=await db.rpc('moadoom_pay_schedule',{m:mode});
         const results=await Promise.all(ids.slice(0,2).map(id=>runner.run(id)));
         await db.rpc('moadoom_pay_cleanup',{});
+        await db.rpc('moadoom_pay_heartbeat',{m:mode,processed:results.length,pending:results.some(r=>r.pending)});
         return reply(200,{processed:results.length,pending:results.some(r=>r.pending)});
       }
       if(!token||token.length>16000)return reply(401,{error:'login_required'});

@@ -12,6 +12,8 @@ def db(base_db):
     with psycopg.connect(base_db,autocommit=True) as c:
         c.execute(Path(__file__).resolve().parents[1].joinpath('migrations/20261201000000_billing_runtime.sql').read_text(encoding='utf-8'))
         c.execute(Path(__file__).resolve().parents[1].joinpath('migrations/20261201010000_billing_refund_operator.sql').read_text(encoding='utf-8'))
+        c.execute(Path(__file__).resolve().parents[1].joinpath('migrations/20261201020000_billing_renewal_pause.sql').read_text(encoding='utf-8'))
+        c.execute(Path(__file__).resolve().parents[1].joinpath('migrations/20261203000000_billing_operational_readiness.sql').read_text(encoding='utf-8'))
     sql(base_db,"update moadoom_pay_config set enabled=true,renewals_enabled=true")
     return base_db
 
@@ -44,6 +46,33 @@ def test_service_surface_and_test_allowlist(db):
     for name in ['config','testers','contracts','jobs','ledger']:
         with pytest.raises(psycopg.Error):rpc(db,a,'select * from moadoom_pay_'+name)
     assert begin(db,a)==b
+
+def test_checkout_availability_and_member_failure_notice(db):
+    a=user(db);begin(db,a,'live')
+    assert call(db,'moadoom_pay_status',uid=a,m='live')['can_begin']
+    j=issue(db,a,'live')
+    assert not call(db,'moadoom_pay_status',uid=a,m='live')['can_begin']
+    assert snapshot(db,a)['processing']
+    call(db,'moadoom_pay_claim',jid=j)
+    call(db,'moadoom_pay_retry',jid=j,definite=True,code='REJECT_CARD_COMPANY')
+    value=snapshot(db,a)
+    assert value['runtime_status']=='past_due' and not value['processing']
+    assert value['payments']==[]
+    b=user(db)
+    assert snapshot(db,b)['runtime_status'] is None
+
+def test_health_is_operator_only_and_heartbeat_service_only(db):
+    a=user(db)
+    for uid in [None,a]:
+        with pytest.raises(psycopg.Error):rpc(db,uid,'select moadoom_admin_pay_health()')
+    with pytest.raises(psycopg.Error):rpc(db,a,"select moadoom_pay_heartbeat('test',0,false)")
+    sql(db,"insert into moadoom_member_roles(user_id,role,granted_by) values(%s,'owner','qa')",(a,))
+    call(db,'moadoom_pay_heartbeat',m='test',processed=0,pending=False)
+    value=rpc(db,a,'select moadoom_admin_pay_health()')[0][0]
+    assert not next(m for m in value['modes'] if m['mode']=='test')['worker_stale']
+    sql(db,"update moadoom_pay_worker_health set completed_at=now()-interval '16 minutes'")
+    value=rpc(db,a,'select moadoom_admin_pay_health()')[0][0]
+    assert next(m for m in value['modes'] if m['mode']=='test')['worker_stale']
 
 def test_state_bound_to_member_and_first_callback(db):
     a,b=user(db),user(db);s=begin(db,a)

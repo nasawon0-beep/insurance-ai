@@ -53,6 +53,7 @@ test('worker accepts empty successful database responses without retrying commit
  const h=createHandler({env:k=>({SUPABASE_URL:'https://example.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'service',MOADOOM_PAY_MODE:'test',MOADOOM_TOSS_SECRET:'test_sk_synthetic',MOADOOM_PAY_WORKER_TOKEN:'worker',MOADOOM_PAY_ENCRYPTION_KEY:key,MOADOOM_TOSS_MID:'tbill_test'})[k],fetcher:async url=>{
    if(url.endsWith('/moadoom_pay_schedule'))return new Response('[]');
    if(url.endsWith('/moadoom_pay_cleanup'))return new Response(null,{status:204});
+   if(url.endsWith('/moadoom_pay_heartbeat'))return new Response(null,{status:204});
    assert.fail('unexpected network');
  }});
  const r=await h(new Request('https://local',{method:'POST',headers:{authorization:'Bearer worker'},body:JSON.stringify({action:'tick'})}));
