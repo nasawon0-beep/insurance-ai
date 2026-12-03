@@ -41,6 +41,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.insuranceai.android.auth.SessionManager
+import com.insuranceai.android.auth.AuthenticationAvailability
 import com.insuranceai.android.security.AuthenticationGate
 
 private sealed class Route(val value: String, val label: String, val icon: ImageVector? = null) {
@@ -58,7 +59,9 @@ val LocalAuthenticationResumeId = staticCompositionLocalOf { 0L }
 fun InsuranceAiApp(
     sessionManager: SessionManager,
     authenticationGate: AuthenticationGate,
-    biometricAvailable: Boolean,
+    authenticationAvailability: AuthenticationAvailability,
+    onSecuritySettings: () -> Unit = {},
+    onCredentialAuthenticate: ((onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit)? = null,
     onAuthenticate: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit
 ) {
     val navController = rememberNavController()
@@ -106,7 +109,14 @@ fun InsuranceAiApp(
                     ) {
                         composable(Route.Login.value) {
                             LoginScreen(
-                                biometricAvailable = biometricAvailable,
+                                availability = authenticationAvailability,
+                                onSecuritySettings = onSecuritySettings,
+                                onCredentialAuthenticate = onCredentialAuthenticate?.let { authenticate -> { errorSink ->
+                                    authenticate(
+                                        { navController.navigate(Route.Customers.value) { popUpTo(Route.Login.value) { inclusive = true } } },
+                                        errorSink,
+                                    )
+                                } },
                                 onAuthenticate = { errorSink ->
                                     onAuthenticate(
                                         { navController.navigate(Route.Customers.value) { popUpTo(Route.Login.value) { inclusive = true } } },
@@ -162,7 +172,9 @@ fun InsuranceAiApp(
             if (authenticationPolicy.showLockScreen) {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
                     LoginScreen(
-                        biometricAvailable = biometricAvailable,
+                        availability = authenticationAvailability,
+                        onSecuritySettings = onSecuritySettings,
+                        onCredentialAuthenticate = onCredentialAuthenticate?.let { authenticate -> { errorSink -> authenticate({}, errorSink) } },
                         onAuthenticate = { errorSink -> onAuthenticate({}, errorSink) },
                     )
                 }

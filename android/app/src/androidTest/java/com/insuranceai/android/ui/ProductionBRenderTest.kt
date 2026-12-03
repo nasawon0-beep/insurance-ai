@@ -125,7 +125,7 @@ class ProductionBRenderTest(private val width: Int, private val fontScale: Float
                         androidx.compose.ui.platform.LocalConfiguration provides configuration,
                         LocalScreenModels provides models.ports(),
                         LocalCustomerContactLauncher provides { _: Intent -> Unit }) {
-                        InsuranceAiApp(session,gate,true) { success,_ -> session.startSession("synthetic-session");gate.onAuthenticationSucceeded();success() }
+                        InsuranceAiApp(session,gate,com.insuranceai.android.auth.AuthenticationAvailability(biometricReady = true)) { success,_ -> session.startSession("synthetic-session");gate.onAuthenticationSucceeded();success() }
                     }
                 }
             }

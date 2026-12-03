@@ -49,7 +49,7 @@ class SystemBarInsetsTest {
                 }
                 a.setContent {
                     CompositionLocalProvider(LocalScreenModels provides models.ports(), LocalConfiguration provides config) {
-                        InsuranceAiApp(session, gate, true) { _, _ -> }
+                        InsuranceAiApp(session, gate, com.insuranceai.android.auth.AuthenticationAvailability(biometricReady = true)) { _, _ -> }
                     }
                 }
             }

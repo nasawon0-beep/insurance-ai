@@ -73,6 +73,7 @@ import com.insuranceai.android.sync.QrScanMessages
 import com.insuranceai.android.sync.QrScanOutcome
 import com.insuranceai.android.sync.qrScanOutcome
 import com.insuranceai.android.sync.shortFingerprint
+import com.insuranceai.android.auth.AuthenticationAvailability
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import org.json.JSONObject
@@ -80,17 +81,31 @@ import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
-fun LoginScreen(biometricAvailable: Boolean, onAuthenticate: (errorSink: (String) -> Unit) -> Unit) {
+fun LoginScreen(
+    availability: AuthenticationAvailability,
+    onSecuritySettings: () -> Unit = {},
+    onCredentialAuthenticate: ((errorSink: (String) -> Unit) -> Unit)? = null,
+    onAuthenticate: (errorSink: (String) -> Unit) -> Unit,
+) {
     var error by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+    LaunchedEffect(availability) { error = null }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
         Text("모아둠", fontWeight = FontWeight.Bold)
         Text("고객 자료는 기기에 암호화 저장되며, 페어링한 PC와 같은 Wi-Fi에서만 동기화합니다.")
         Spacer(Modifier.height(24.dp))
+        Text(availability.message)
+        Spacer(Modifier.height(16.dp))
         Button(
             modifier = Modifier.fillMaxWidth(),
-            enabled = biometricAvailable,
-            onClick = { onAuthenticate { error = it } }
-        ) { Text(if (biometricAvailable) "생체 인증으로 시작" else "생체 인증을 사용할 수 없습니다") }
+            enabled = availability.canAuthenticate,
+            onClick = { error = null; onAuthenticate { error = it } }
+        ) { Text(if (availability.biometricReady) "인증하고 시작" else "휴대폰 잠금으로 시작") }
+        if (availability.biometricReady && availability.deviceCredentialReady && onCredentialAuthenticate != null) {
+            OutlinedButton(onClick = { error = null; onCredentialAuthenticate { error = it } }, modifier = Modifier.fillMaxWidth()) {
+                Text("PIN·패턴·비밀번호로 인증")
+            }
+        }
+        TextButton(onClick = onSecuritySettings) { Text("휴대폰 잠금 설정 열기") }
         error?.let { Text("인증 실패: $it") }
     }
 }
@@ -926,7 +941,7 @@ fun SyncScreen(
                             }
                         }
                         TextButton(onClick = { manualEntry = !manualEntry }) {
-                            Text(if (manualEntry) "직접 입력 닫기" else "직접 입력(고급 · 카메라를 쓸 수 없을 때)")
+                            Text(if (manualEntry) "직접 입력 닫기" else "QR이 안 되나요? 연결 정보 직접 입력")
                         }
                         if (manualEntry) {
                         Text("PC에 표시된 HTTPS 주소·인증서 SHA-256·일회용 코드를 직접 확인하세요.")

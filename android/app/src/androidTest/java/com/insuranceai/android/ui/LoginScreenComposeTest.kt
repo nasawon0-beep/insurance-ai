@@ -1,22 +1,63 @@
 package com.insuranceai.android.ui
 
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import com.insuranceai.android.MainActivity
+import com.insuranceai.android.auth.AuthenticationAvailability
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class LoginScreenComposeTest {
-    @get:Rule
-    val composeRule = createComposeRule()
-
-    @Test
-    fun loginScreenShowsBiometricAction() {
-        composeRule.setContent {
-            LoginScreen(biometricAvailable = true, onAuthenticate = {})
+    @get:Rule val compose = createEmptyComposeRule()
+    @Test fun productionEntryAllowsConfiguredScreenLockOnRealAndroidRuntime() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+        org.junit.Assume.assumeTrue("QA device must have a screen lock", keyguard.isDeviceSecure)
+        if (android.os.Build.VERSION.SDK_INT in 28..29) {
+            assertEquals(androidx.biometric.BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED,
+                androidx.biometric.BiometricManager.from(context).canAuthenticate(
+                    androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL))
         }
-
-        composeRule.onNodeWithText("모아둠").assertIsDisplayed()
-        composeRule.onNodeWithText("생체 인증으로 시작").assertIsDisplayed()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("휴대폰 잠금으로 시작").assertIsEnabled()
+            compose.onNodeWithText("생체 인증을 사용할 수 없습니다").assertDoesNotExist()
+        }
+    }
+    @Test fun registeredScreenLockStartsEvenWhenBiometricsAreUnavailable() {
+        var attempts = 0
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent {
+                LoginScreen(AuthenticationAvailability(deviceCredentialReady = true)) { attempts++; it("취소됨") }
+            } }
+            compose.onNodeWithText("휴대폰 잠금으로 시작").assertIsEnabled().performClick()
+            compose.onNodeWithText("인증 실패: 취소됨").assertIsDisplayed()
+            assertEquals(1, attempts)
+        }
+    }
+    @Test fun securitySetupReturnRefreshesDisabledActionAndOffersCredentialFallback() {
+        val availability = mutableStateOf(AuthenticationAvailability())
+        var settings = 0
+        var credential = 0
+        var biometric = 0
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent {
+                LoginScreen(availability.value,
+                    onSecuritySettings = { settings++ },
+                    onCredentialAuthenticate = { credential++ },
+                    onAuthenticate = { biometric++ })
+            } }
+            compose.onNodeWithText("휴대폰 잠금으로 시작").assertIsNotEnabled()
+            compose.onNodeWithText("휴대폰 잠금 설정 열기").performClick()
+            assertEquals(1, settings)
+            compose.runOnIdle { availability.value = AuthenticationAvailability(biometricReady = true, deviceCredentialReady = true) }
+            compose.onNodeWithText("인증하고 시작").assertIsEnabled()
+            compose.onNodeWithText("PIN·패턴·비밀번호로 인증").performClick()
+            assertEquals(1, credential)
+            assertEquals(0, biometric)
+        }
     }
 }

@@ -41,7 +41,7 @@ class BlueUiScreenTest {
    a.setContent {CompositionLocalProvider(LocalConfiguration provides config,LocalDensity provides Density(density,fontScale),LocalScreenModels provides models.ports(),LocalCustomerContactLauncher provides { _:Intent ->Unit }) {
     MoaTheme(dark){Column(Modifier.fillMaxSize()){
      Text("UI 검증 · 가상 데이터",Modifier.fillMaxWidth().background(Color(0xFFFFF4CC)).padding(8.dp),color=Color(0xFF513D00),fontSize=12.sp)
-     Box(Modifier.weight(1f)){InsuranceAiApp(session,gate,true){_,_->}}
+     Box(Modifier.weight(1f)){InsuranceAiApp(session,gate,com.insuranceai.android.auth.AuthenticationAvailability(biometricReady = true)){_,_->}}
     }}
    }}
   };compose.waitForIdle();return scenario

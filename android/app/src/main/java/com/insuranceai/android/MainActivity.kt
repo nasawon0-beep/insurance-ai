@@ -3,6 +3,8 @@ package com.insuranceai.android
 import android.app.AlertDialog
 
 import android.content.res.Configuration
+import android.content.Intent
+import android.provider.Settings
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -10,10 +12,14 @@ import android.os.Bundle
 import android.view.WindowManager
 import android.view.Window
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.insuranceai.android.auth.BiometricAuthManager
+import com.insuranceai.android.auth.AuthenticationAvailability
 import com.insuranceai.android.auth.SessionManager
 
 import com.insuranceai.android.ui.InsuranceAiApp
@@ -24,6 +30,7 @@ import java.util.UUID
 class MainActivity : FragmentActivity() {
     private lateinit var biometricAuthManager: BiometricAuthManager
     private val sessionManager = SessionManager()
+    private var authenticationAvailability by mutableStateOf(AuthenticationAvailability())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +46,7 @@ class MainActivity : FragmentActivity() {
             Configuration.UI_MODE_NIGHT_YES
         applySystemBarAppearance(window, useDarkIcons = shouldUseDarkSystemBarIcons(if (darkMode) 0.08f else 0.96f))
         biometricAuthManager = BiometricAuthManager(this)
+        authenticationAvailability = biometricAuthManager.availability()
 
         // 앱 시작 5초 후 확인하며, 사용자 동의 시 브라우저 다운로드와 Android 설치 승인을 안내합니다.
         lifecycleScope.launch {
@@ -51,28 +59,37 @@ class MainActivity : FragmentActivity() {
             InsuranceAiApp(
                 sessionManager = sessionManager,
                 authenticationGate = container.authenticationGate,
-                biometricAvailable = biometricAuthManager.isBiometricAvailable(),
+                authenticationAvailability = authenticationAvailability,
+                onSecuritySettings = { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+                onCredentialAuthenticate = { success, error -> authenticate(success, error, credentialOnly = true) },
                 onAuthenticate = { onSuccess, onError ->
-                    biometricAuthManager.authenticate(
-                        onSuccess = {
-                            sessionManager.startSession(UUID.randomUUID().toString())
-                            container.authenticationGate.onAuthenticationSucceeded()
-                            lifecycleScope.launch {
-                                container.foregroundSyncLifecycleCoordinator.resume(
-                                    sessionValid = sessionManager.isSessionValid(),
-                                    connectionConfigured = container.syncSettings.isReadyForAutomaticSync(),
-                                )
-                            }
-                            onSuccess()
-                        },
-                        onError = { error ->
-                            container.authenticationGate.onAuthenticationCancelled()
-                            onError(error)
-                        }
-                    )
+                    authenticate(onSuccess, onError)
                 }
             )
         }
+    }
+
+    private fun authenticate(onSuccess: () -> Unit, onError: (String) -> Unit, credentialOnly: Boolean = false) {
+        val container = (application as InsuranceAiApplication).container
+        biometricAuthManager.authenticate(
+            onSuccess = {
+                sessionManager.startSession(UUID.randomUUID().toString())
+                container.authenticationGate.onAuthenticationSucceeded()
+                lifecycleScope.launch {
+                    container.foregroundSyncLifecycleCoordinator.resume(
+                        sessionValid = sessionManager.isSessionValid(),
+                        connectionConfigured = container.syncSettings.isReadyForAutomaticSync(),
+                    )
+                }
+                onSuccess()
+            },
+            onError = { error ->
+                container.authenticationGate.onAuthenticationCancelled()
+                authenticationAvailability = biometricAuthManager.availability()
+                onError(error)
+            },
+            credentialOnly = credentialOnly,
+        )
     }
 
     private suspend fun checkForUpdates() {
@@ -117,6 +134,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::biometricAuthManager.isInitialized) authenticationAvailability = biometricAuthManager.availability()
         val container = (application as InsuranceAiApplication).container
         lifecycleScope.launch {
             container.foregroundSyncLifecycleCoordinator.resume(
