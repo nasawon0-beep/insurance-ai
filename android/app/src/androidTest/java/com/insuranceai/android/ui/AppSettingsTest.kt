@@ -2,7 +2,7 @@ package com.insuranceai.android.ui
 
 import android.content.ComponentName
 import android.content.Intent
-import androidx.activity.ComponentActivity
+import com.insuranceai.android.MainActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -20,8 +20,8 @@ import org.junit.Test
 class AppSettingsTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
-    private fun launch() = ActivityScenario.launch<ComponentActivity>(Intent(Intent.ACTION_MAIN).apply {
-        component = ComponentName(context.packageName, ComponentActivity::class.java.name)
+    private fun launch() = ActivityScenario.launch<MainActivity>(Intent(Intent.ACTION_MAIN).apply {
+        component = ComponentName(context.packageName, MainActivity::class.java.name)
     })
 
     @Test fun headerSettingsPersistsAppearanceAcrossLaunches() {
@@ -34,7 +34,7 @@ class AppSettingsTest {
                         val session = SessionManager().apply { startSession("fixture") }
                         val models = BlueCaptureModels()
                         activity.setContent { CompositionLocalProvider(LocalScreenModels provides models.ports()) {
-                            InsuranceAiApp(session, AuthenticationGate(), true) { _, _ -> }
+                            InsuranceAiApp(session, AuthenticationGate(), com.insuranceai.android.auth.AuthenticationAvailability(biometricReady = true)) { _, _ -> }
                         } }
                     }
                     compose.onNodeWithText("설정").performClick()
@@ -55,7 +55,7 @@ class AppSettingsTest {
         var downloads = 0
         launch().use { scene ->
             scene.onActivity { activity -> activity.setContent { MoaTheme(false) {
-                AppSettingsDialog(DisplayMode.LIGHT, {}, { responses.next() }, { downloads++ }, {})
+                AppSettingsDialog(DisplayMode.LIGHT, {}, { responses.next() }, { downloads++ }, {}, storeBuild = false)
             } } }
             fun check() = compose.onNodeWithText("업데이트 확인").performScrollTo().performClick()
             check()

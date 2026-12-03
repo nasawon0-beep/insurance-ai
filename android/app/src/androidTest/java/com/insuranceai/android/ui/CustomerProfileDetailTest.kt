@@ -2,8 +2,7 @@ package com.insuranceai.android.ui
 
 import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Bitmap
-import androidx.activity.ComponentActivity
+import com.insuranceai.android.MainActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
@@ -15,7 +14,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.insuranceai.android.data.CustomerEditableFields
 import com.insuranceai.android.data.local.CustomerEntity
-import java.io.File
 import org.junit.Rule
 import org.junit.Test
 
@@ -31,8 +29,8 @@ class CustomerProfileDetailTest {
         val c = CustomerEntity(id="fixture", name="예시 고객", phone="010-0000-0000",
             customerStatus="가망", birthDate="1992-04-18", birthDateEstimated=true, gender="F",
             occupation="디자이너", email="sample@example.test", firstRegisteredYm="2025-03")
-        ActivityScenario.launch<ComponentActivity>(Intent(Intent.ACTION_MAIN).apply {
-            component = ComponentName(context.packageName, ComponentActivity::class.java.name)
+        ActivityScenario.launch<MainActivity>(Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName(context.packageName, MainActivity::class.java.name)
         }).use { scenario ->
             scenario.onActivity { a ->
                 a.setContent { MoaTheme(dark) { Surface { Column {
@@ -49,8 +47,9 @@ class CustomerProfileDetailTest {
                 compose.onNodeWithText(value).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("정보 수정").performScrollTo().assertIsDisplayed()
             compose.waitForIdle()
-            val output = File(context.filesDir, if (dark) "profile-dark.png" else "profile-light.png")
-            output.outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            scenario.onActivity { activity ->
+                org.junit.Assert.assertTrue(activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+            }
             compose.onNodeWithText("정보 수정").performClick()
             compose.onNodeWithText("고객 정보 수정").assertIsDisplayed()
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

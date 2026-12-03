@@ -156,6 +156,10 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun downloadUpdate(url: String) {
+        if (url == "onestore" && BuildConfig.APPLICATION_ID == "com.flowon.moadoom") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://onestore.co.kr/userpoc/apps/view?pid=0001013779")))
+            return
+        }
         if (!UpdateMetadataPolicy.allowedDownload(url)) return
         try {
             // Browser handles GitHub's HTTPS asset redirect and download notification.

@@ -29,7 +29,12 @@ private tailrec fun Context.activity(): FragmentActivity? = when (this) {
 
 @Composable
 internal fun ResidentNumberAction(customerId: String, model: CustomersModel) = key(customerId) {
-    val activity = LocalContext.current.activity()
+    val context = LocalContext.current
+    val activity = context.activity()
+    val authenticateProfile = rememberProfileAuthentication()
+    val preferCredential = (context.applicationContext as? com.insuranceai.android.InsuranceAiApplication)
+        ?.container?.accountRepository?.state?.value?.credentialOnly ?: false
+    var requestedCredential by remember { mutableStateOf(preferCredential) }
     val scope = rememberCoroutineScope()
     var task by remember { mutableStateOf<Job?>(null) }
     var number by remember { mutableStateOf<String?>(null) }
@@ -56,24 +61,32 @@ internal fun ResidentNumberAction(customerId: String, model: CustomersModel) = k
     LaunchedEffect(number) {
         if (number != null) { delay(30_000); number = null }
     }
-    fun read(enrollmentCode: String?) {
+    fun read(enrollmentCode: String?, credentialOnly: Boolean = preferCredential) {
+        requestedCredential = credentialOnly
         if (busy || activity == null) return
         busy = true
         message = null
         enrolling = false
         code = ""
         task = scope.launch {
+            var stage = ProfileReadStage.CONNECT
             try {
                 val session = checkNotNull(model.profileReader).session()
-                val (publicKey, signer) = ProfileSigning.prepare()
-                if (enrollmentCode != null) session.post("enroll", JSONObject().put("key", publicKey).put("code", enrollmentCode))
+                val publicKey = ProfileSigning.prepare()
+                if (enrollmentCode != null) {
+                    stage = ProfileReadStage.ENROLL
+                    session.post("enroll", JSONObject().put("key", publicKey).put("code", enrollmentCode))
+                }
+                stage = ProfileReadStage.CHALLENGE
                 val body = JSONObject().put("customer_id", customerId).put("key", publicKey)
                 val challenge = session.post("challenge", body).getString("challenge")
                 systemPromptOpen = true
                 val proof = try {
-                    ProfileSigning.sign(activity, signer, challenge)
+                    stage = ProfileReadStage.AUTHENTICATE
+                    authenticateProfile(publicKey, challenge, credentialOnly)
                 } finally { systemPromptOpen = false }
                 if (withTimeoutOrNull(2000) { activity.lifecycle.withResumed { true } } != true) return@launch
+                stage = ProfileReadStage.REVEAL
                 val result = session.post("reveal", body.put("signature", proof))
                 if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                     if (result.isNull("rrn")) message = "PC에 등록된 주민등록번호가 없습니다."
@@ -86,18 +99,12 @@ internal fun ResidentNumberAction(customerId: String, model: CustomersModel) = k
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: LanSyncHttpException) {
-                when (error.statusCode) {
-                    428 -> enrolling = true
-                    404 -> message = "연결된 PC의 모아둠을 주민번호 조회 지원 버전으로 업데이트해 주세요."
-                    403 -> message = if (enrollmentCode == null) "조회 시간이 지났습니다. 다시 인증해 주세요." else "PC에서 새 등록 코드를 확인해 주세요."
-                    429 -> message = "잠시 후 PC 등록 코드를 다시 확인해 주세요."
-                    410 -> message = "PC에서 고객을 찾을 수 없습니다. 고객 목록을 동기화해 주세요."
-                    else -> message = "PC의 연결 및 등록 상태를 확인해 주세요."
-                }
+                if (error.statusCode == 428) enrolling = true
+                else message = profileReadError(error.statusCode, stage)
             } catch (_: java.security.GeneralSecurityException) {
                 message = "휴대폰의 화면 잠금과 생체 인증 설정을 확인해 주세요."
-            } catch (_: SecurityException) {
-                message = "재인증을 완료하지 않았습니다."
+            } catch (error: SecurityException) {
+                message = error.message ?: "재인증을 완료하지 않았습니다."
             } catch (_: Exception) {
                 message = "등록된 PC와 같은 네트워크에 연결한 뒤 다시 시도해 주세요."
             } finally { busy = false }
@@ -105,15 +112,16 @@ internal fun ResidentNumberAction(customerId: String, model: CustomersModel) = k
     }
     Column {
         OutlinedButton(onClick = { read(null) }, enabled = !busy) { Text(if (busy) "확인 중" else "인증 후 보기") }
+        if (!preferCredential) TextButton(onClick = { read(null, true) }, enabled = !busy) { Text("PIN·패턴·비밀번호로 보기") }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
     if (enrolling) AlertDialog(
         onDismissRequest = { enrolling = false; code = "" }, properties = secure,
-        title = { Text("이 휴대폰에서 처음 조회합니다") },
+        title = { Text("주민번호 조회 권한 등록 · 처음 한 번") },
         text = { Column {
-            Text("PC의 모바일 동기화 화면에서 새 페어링 코드를 발급해 입력하세요. 이후에는 본인 재인증만 필요합니다.")
+            Text("PC의 설정·진단 → 모바일 연결 → 새 기기 등록 코드에서 새 코드를 발급해 입력하세요. 동기화 연결에 이미 사용한 코드는 다시 쓸 수 없습니다. 등록 뒤에는 조회할 때마다 휴대폰 생체인식 또는 PIN·패턴·비밀번호로 인증합니다.")
             OutlinedTextField(code, { code = it.filter { c -> c in '0'..'9' }.take(6) }, singleLine = true, label = { Text("PC 등록 코드 6자리") })
-        } }, confirmButton = { TextButton(onClick = { read(code) }, enabled = code.length == 6) { Text("등록하고 인증") } },
+        } }, confirmButton = { TextButton(onClick = { read(code, requestedCredential) }, enabled = code.length == 6) { Text("등록하고 인증") } },
         dismissButton = { TextButton(onClick = { enrolling = false; code = "" }) { Text("취소") } },
     )
     number?.let { value -> AlertDialog(onDismissRequest = { number = null }, properties = secure,

@@ -34,7 +34,8 @@ internal class DisplayPreferences(context: Context) {
 
 @Composable
 internal fun AppSettingsDialog(mode: DisplayMode, onMode: (DisplayMode) -> Unit,
-    checkVersion: suspend () -> UpdateInfo?, onDownload: (String) -> Unit, onClose: () -> Unit) {
+    checkVersion: suspend () -> UpdateInfo?, onDownload: (String) -> Unit, onClose: () -> Unit,
+    storeBuild: Boolean = BuildConfig.APPLICATION_ID == "com.flowon.moadoom") {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var attempted by remember { mutableStateOf(false) }
@@ -57,6 +58,10 @@ internal fun AppSettingsDialog(mode: DisplayMode, onMode: (DisplayMode) -> Unit,
             Text("앱 업데이트", style = MaterialTheme.typography.titleMedium)
             Text("현재 설치 버전 ${BuildConfig.VERSION_NAME} (빌드 ${BuildConfig.VERSION_CODE})")
             Spacer(Modifier.height(6.dp))
+            if (storeBuild) {
+                Text("정식 앱 업데이트는 원스토어에서 확인합니다.")
+                OutlinedButton(onClick = { onDownload("onestore") }) { Text("원스토어에서 업데이트 확인") }
+            } else {
             OutlinedButton(enabled = !busy, onClick = {
                 busy = true
                 scope.launch {
@@ -77,6 +82,7 @@ internal fun AppSettingsDialog(mode: DisplayMode, onMode: (DisplayMode) -> Unit,
                         else -> Text("공식 배포판보다 높은 빌드가 설치되어 있습니다.")
                     }
                 }
+            }
             }
         } }, confirmButton = { TextButton(onClick = onClose) { Text("닫기") } })
 }

@@ -17,6 +17,7 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.InsuranceAI">
+        <activity android:name=".security.ProfileAuthenticationActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
