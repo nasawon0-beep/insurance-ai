@@ -12,7 +12,10 @@ test("startup stuck repro: always-mounted settings screen keeps polling status w
   assert.equal(mobileStatusPollMs({ starting: false }, true), 10000);
   assert.equal(mobileStatusPollMs({ starting: true }, false), null);
   assert.match(app, /<MobileConnectionPanel visible=\{visible\} \/>/);
-  assert.match(panel, /setInterval\(\(\) => \{\n?\s*void invoke<MobileSyncStatus>\("mobile_sync_status"\)/);
+  const poll = panel.match(/setInterval\(\(\) => \{([\s\S]*?)\}, pollMs\)/)?.[1];
+  assert.ok(poll, "visible status poll must remain scheduled");
+  assert.match(poll, /void invoke<MobileSyncStatus>\("mobile_sync_status"\)/);
+  assert.match(poll, /void refreshBusinessSync\(\)/);
   assert.match(panel, /if \(!visible\) return;\s*\n\s*void refresh\(\)/);
 });
 

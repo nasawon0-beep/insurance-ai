@@ -74,7 +74,7 @@ export async function engineFetch(path: string, init: RequestInit = {}) {
   else if (p === '/diagnostics') body = { engine: { local_engine: 'fixture', ollama: 'disconnected', models: [] }, customer_db: { encryption: 'fixture', key_source: 'fixture' }, whisper: { model: '-', backend: '-', device: '-', compute_type: '-', downloaded: false }, ocr: { backend: 'none' }, data: { customers: customers.length, policies: 3, active_policies: 3, consultations: 3 }, rag: { docs: [], total_chunks: 0 } };
   else if (p === '/backups') body = { backups: [] };
   else if (p === '/exports') body = { exports: [] };
-  else if (p === '/business/reset/status') body = { sync_paused: false, restore_candidate: null, last_restore_safety_copy: null };
+  else if (p === '/business/reset/status') body = { sync_paused: false, restore_candidate: null, last_restore_safety_copy: null, reset_request_id: null, business_counts: { customers: customers.length, policies: 3, consultations: 3 }, last_sync_restart_safety_copy: null };
   else if (p === '/usage/logs') body = { logs: [] };
   else if (p === '/dashboard') body = { counts: { customers: customers.length, policies: 3, active_policies: 3, consultations: 3 }, follow_ups: [], expiring_policies: [], birthdays: [], recent_consultations: customers.slice(0, 3).flatMap((c) => consultations(c.id)) };
   else if (p === '/customers') {
