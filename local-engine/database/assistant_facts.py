@@ -88,6 +88,8 @@ def contract_answer(question, customer_name, policies, *, monthly_premium, is_lu
             lines.append("보험료가 미입력된 계약이 있어 전체 월납 환산액을 확인할 수 없습니다.")
         else:
             lines.append(f"유지 중인 계약의 월납 환산 보험료는 {sum(monthly_premium(p) for p in active):,}원입니다.")
+        if any(k in q for k in ("얼마내", "얼마씩내", "실제납입", "실제출금", "자동이체", "통장에서", "빠져나")):
+            lines.append("월납 환산액에는 납입이 끝난 유지 계약도 포함될 수 있습니다. 실제 출금액은 납입 내역에서 확인해 주세요.")
     if expiry:
         dated = active if active_only or not (named or insurer) else selected
         individual = bool(named or insurer) or any(k in q for k in ("각각", "상품별", "계약별", "모두", "전부", "목록"))
@@ -151,6 +153,8 @@ def shortfall_answer(question, customer_name, items, *, combined=False):
             page += f" · 권장·진단 {goal_page}쪽"
         if gap_requested and (unknown or cur is None or goal is None):
             status = f" · 원본 판정 {row['source_status']}" if row.get("source_status") else ""
+            if goal is not None and goal_page and goal_page != row.get("source_page"):
+                status += f" · 진단표 권장액 {goal:,}원"
             lines.append(f"{row['name']}: 가입금액 또는 권장금액 확인이 필요해 부족액을 계산할 수 없습니다.{status}{basis}{page}")
         elif gap_requested:
             lines.append(f"{row['name']}: 부족액 {max(0, goal-cur):,}원 (권장 {goal:,}원, 가입 {cur:,}원){basis}{page}")

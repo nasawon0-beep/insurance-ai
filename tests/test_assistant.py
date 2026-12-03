@@ -621,6 +621,8 @@ def test_consultation_answers_each_requested_scope(client):
     assert "2건" in reversed_order and "부족액 25,000,000원" in reversed_order
     multiple = ask("유지 중인 계약 건수와 월 보험료, 일반암과 유사암의 가입금액을 함께 보여줘.")
     assert all(s in multiple for s in ("2건", "190,000원", "가입금액 15,000,000원", "가입금액 0원"))
+    paid = ask("한 달에 보험료 얼마 내고, 일반암은 얼마나 보장돼?")
+    assert all(s in paid for s in ("월납 환산", "190,000원", "실제 출금액은 납입 내역", "가입금액 15,000,000원"))
     scoped = ask("푸른건강의 월 보험료와 고객 전체의 일반암 진단비 부족액을 같이 알려줘.")
     assert "45,000원" in scoped and "25,000,000원" in scoped and "190,000원" not in scoped
     restricted = ask("푸른건강의 월 보험료와 이 상품의 일반암 부족액을 알려줘.")
