@@ -96,7 +96,12 @@ def selection_module():
 
 def test_release_selection_contract():
     module=selection_module();module.validate_selection()
-    assert len(module.ENGINE)==28 and len(module.CONTROL)==1
+    assert len(module.ENGINE)==34 and len(module.CONTROL)==1
+    assert module.ENGINE['tests/test_assistant.py']=='account-positive'
+    for name in ('test_business_reset.py','test_business_restore.py','test_business_sync_restart.py'):
+        assert module.ENGINE['tests/'+name]=='legacy-fixtures'
+    for name in ('test_lan_sync.py','test_lan_sync_api.py'):
+        assert module.ENGINE['tests/'+name]=='independent'
     assert module.ENGINE['tests/test_mobile_account_binding.py']=='independent'
     assert module.ENGINE['tests/test_engine_auth.py']=='legacy-fixtures'
     assert module.ENGINE['tests/test_account_isolation_boundary.py']=='independent'
