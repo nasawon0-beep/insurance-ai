@@ -23,7 +23,7 @@ begin
     raise exception '생년월일과 성별을 확인해 주세요.' using errcode = '23514';
   end if;
   birthdate := (profile->>'birthdate')::date;
-  if birthdate > (now() at time zone 'Asia/Seoul')::date then
+  if birthdate > (now() at time zone interval '+09:00')::date then
     raise exception '생년월일을 확인해 주세요.' using errcode = '23514';
   end if;
   if metadata->>'moadoom_basic_notice_version' is distinct from '2026-12-03-profile'
