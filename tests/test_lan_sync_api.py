@@ -226,6 +226,10 @@ class LanSyncApiTest(unittest.TestCase):
         self.assertEqual(422, changed_retry.status_code)
 
     def test_pairing_limit_returns_429_ignores_forwarded_header_and_does_not_affect_sync(self):
+        # Requests can cross a wall-clock second on a slower CI worker. Control
+        # the injected store clock and verify the actual remaining cooldown.
+        now = [int(self.store._clock())]
+        self.store._clock = lambda: now[0]
         pair = self.store.create_pairing_code("synthetic-pc", 60)
         with TestClient(self.app, base_url="https://testserver") as client:
             paired = client.post("/v1/pair", json={"code": pair.code, "device_name": "synthetic-phone"})
@@ -247,6 +251,15 @@ class LanSyncApiTest(unittest.TestCase):
             self.assertEqual(429, limited.status_code)
             self.assertEqual("30", limited.headers["Retry-After"])
             self.assertEqual({"detail": "pairing temporarily unavailable"}, limited.json())
+
+            now[0] += 1
+            still_limited = client.post(
+                "/v1/pair",
+                headers={"X-Forwarded-For": "203.0.113.100"},
+                json={"code": "000000", "device_name": "attacker"},
+            )
+            self.assertEqual(429, still_limited.status_code)
+            self.assertEqual("29", still_limited.headers["Retry-After"])
 
             sync = client.post(
                 "/v1/sync",
