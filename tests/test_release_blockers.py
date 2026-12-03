@@ -96,7 +96,8 @@ def selection_module():
 
 def test_release_selection_contract():
     module=selection_module();module.validate_selection()
-    assert len(module.ENGINE)==27 and len(module.CONTROL)==1
+    assert len(module.ENGINE)==28 and len(module.CONTROL)==1
+    assert module.ENGINE['tests/test_mobile_account_binding.py']=='independent'
     assert module.ENGINE['tests/test_engine_auth.py']=='legacy-fixtures'
     assert module.ENGINE['tests/test_account_isolation_boundary.py']=='independent'
     assert module.NODE==['tests/windows-mobile-key-owner.test.mjs','tests/repository-public-maps.test.mjs']
