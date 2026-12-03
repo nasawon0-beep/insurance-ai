@@ -1,4 +1,4 @@
-# Windows 2.5.33: current-data synchronization restart
+# Windows 2.5.34: current-data synchronization restart
 
 After a PC business reset, pairing previously succeeded while the first data sync was blocked by the reset HOLD. Users who entered new PC data could only restore the older snapshot through the UI; there was no supported path to retain current data and start a fresh phone connection.
 
@@ -6,7 +6,7 @@ Settings now shows the HOLD and current customer/contract/consultation counts be
 
 The server refuses pairing/recovery code issuance and consumption while HOLD is active. The UI disables QR and registration until the reset state is verified, and shows the next steps after a current-data restart.
 
-This version combines the 2.5.32 AI fixes with the same-account mobile authorization prepared in 2.5.31. It is intended for coordinated release with the submitted ONEstore Android 1.0.2. The old website trial APK is a separate package and does not implement the required account proof. Do not silently update that trial package through the formal app feed, publish a lower PC version, or overwrite existing release assets.
+This version combines the 2.5.32 AI fixes and published 2.5.33 website signup/login changes with the same-account mobile authorization prepared in 2.5.31. It is intended for coordinated release with the submitted ONEstore Android 1.0.2. The old website trial APK is a separate package and does not implement the required account proof. Do not silently update that trial package through the formal app feed, publish a lower PC version, or overwrite existing release assets.
 
 Validation includes synthetic reset/restore/restart preservation and rollback tests, old-token rejection, a fresh phone pull of current PC data, pairing/recovery gating, secret/activity/listener guards, frontend confirmation and retry policies, TypeScript/Vite compilation, and a browser walkthrough of the actual components with mocked native/engine ports. The release gate includes these regressions and the authenticated AI tests. Browser walkthrough: QR disabled while held; Cancel retains HOLD; exact confirmation enables restart; matching completion shows new-pairing instructions; start enables QR. Operating customer data is never used in the product tests.
 

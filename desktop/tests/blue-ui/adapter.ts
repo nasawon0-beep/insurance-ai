@@ -120,7 +120,7 @@ export async function invoke(command: string, args?: any): Promise<any> {
 }
 export const revealItemInDir = invoke;
 export const centralEnabled = () => true;
-export const CENTRAL_SIGNUP_OPEN = false, CENTRAL_ADMIN_URL = '', CENTRAL_URL = '', CENTRAL_PUBLISHABLE_KEY = '';
+export const CENTRAL_SIGNUP_URL = 'https://example.invalid/account/#signup', CENTRAL_ADMIN_URL = '', CENTRAL_URL = '', CENTRAL_PUBLISHABLE_KEY = '';
 export const loadRememberedEmail = () => '', saveRememberedEmail = () => {};
 export const centralClient = () => { throw Error('fixture는 인증에 연결하지 않습니다'); };
 export const authenticate = centralClient, requestCentralPasswordReset = centralClient, changePassword = centralClient, removeDevice = centralClient, installUpdate = centralClient, openUrl = centralClient;
