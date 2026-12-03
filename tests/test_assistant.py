@@ -593,3 +593,11 @@ def test_shortfall_uses_known_won_and_the_named_rider(current, goal, expected):
             {"name":"유사암진단비","current":"5만원","recommended":"10만원"}]
     reply = shortfall_answer("암진단비 부족액 얼마야?", "가상", rows)
     assert expected in reply and "유사암" not in reply
+
+
+def test_explicit_unknown_customer_does_not_reuse_previous_customer(client):
+    person = _seed_customer(client, name="한가람")
+    _seed_policy(client, person["id"], premium=42000)
+    response = client.post("/assistant/ask", json={"question": "문해솔 고객의 월 보험료는?",
+        "history":[{"role":"user","content":"한가람 고객의 월 보험료는?"}]}).json()
+    assert response["no_data"] and not response["used_customers"] and "42,000" not in response["answer"]

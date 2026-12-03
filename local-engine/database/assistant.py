@@ -1035,14 +1035,20 @@ def answer(
                 label = " · ".join(filter(None, (c["name"], c.get("birth_date") or "생년월일 미입력",
                                                "연락처 끝 " + phone if phone else None)))
                 choices.append({"id": c["id"], "label": label})
+            labels = [choice["label"] for choice in choices]
+            distinguishable = [choice for choice in choices if labels.count(choice["label"]) == 1]
+            prompt = "같은 이름의 고객이 여러 명입니다. 누구에 대해 물으셨나요?"
+            if len(distinguishable) != len(choices):
+                prompt += " 식별 정보가 같은 고객은 고객 목록에서 생년월일이나 연락처를 확인한 뒤 다시 질문해 주세요."
             return _with_response_log({
-                "answer": "같은 이름의 고객이 여러 명입니다. 누구에 대해 물으셨나요?",
-                "customer_choices": choices, "used_customers": [], "data_scope": "filtered",
+                "answer": prompt,
+                "customer_choices": distinguishable, "used_customers": [], "data_scope": "filtered",
                 "model": "db_direct", "routing_type": "db_direct", "grounded": True, "no_data": False,
             }, _response_log("db_direct", started, "db_direct", None, False))
         if len(matches) == 1 and routing_type == "rag":
             customer_id = matches[0]["id"]
-        if not matches and re.match(r"^\s*[가-힣]{2,5}\s*고객(?:님)?의?\s*직업", question):
+        explicit_name = re.match(r"^\s*([가-힣]{2,5})\s+고객(?:님)?(?:의|은|는|에게|한테|\s|$)", question)
+        if not matches and explicit_name and explicit_name[1] not in {"전체", "모든", "해당", "선택한", "등록된", "가입한", "미가입", "다른", "신규", "기존"}:
             return _with_response_log({"answer": "요청하신 고객을 찾지 못했습니다.", "used_customers": [],
                                        "model": "db_direct", "routing_type": "db_direct", "data_scope": "filtered",
                                        "grounded": True, "no_data": True},
