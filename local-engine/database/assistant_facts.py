@@ -8,6 +8,46 @@ def _compact(value):
     return re.sub(r"[\s()·_-]+", "", str(value or "")).casefold()
 
 
+_DIAGNOSIS_LABELS = {
+    "일반암": {"일반암", "일반암진단비"},
+    "유사암": {"유사암", "유사암진단비"},
+    "고액암": {"고액암", "고액암진단비"},
+    "뇌혈관": {"뇌혈관질환", "뇌혈관진단비", "뇌혈관질환진단비"},
+}
+
+
+def consultation_parts(question, policies):
+    """Separate contract metrics from requested coverage, in either spoken order."""
+    def intents(text):
+        q = _compact(text)
+        for p in policies:
+            product = _compact(p.get("product_name"))
+            if product:
+                q = q.replace(product, "")
+        contract = any(k in q for k in ("보험료", "월납", "만기", "만료", "몇건", "몇개", "건수", "계약수"))
+        coverage = any(k in q for k in ("부족", "권장액", "권장금액", "가입금액", "보장금액", "보장액", "보장돼", "보장되", "진단비", "치료비", "수술비"))
+        return contract, coverage
+
+    if intents(question) != (True, True):
+        return None
+    for sep in re.finditer(r"[，,;]\s*|(?<=와)\s+|(?<=과)\s+|(?<=랑)\s+|(?<=고)\s+|(?<=및)\s+", question):
+        left, right = question[:sep.start()], question[sep.end():]
+        a, b = intents(left), intents(right)
+        if a == (True, False) and b == (False, True):
+            return left, right
+        if b == (True, False) and a == (False, True):
+            return right, left
+    return None
+
+
+def contract_scope_specified(question, policies):
+    q = _compact(question)
+    if any(k in q for k in ("이상품", "해당상품", "이계약", "해당계약", "내가가입시킨", "내계약")):
+        return True
+    return any(_compact(p.get(k)) and _compact(p[k]) in q
+               for p in policies for k in ("product_name", "insurer"))
+
+
 def contract_answer(question, customer_name, policies, *, monthly_premium, is_lump_sum, policy_line):
     q = _compact(question)
     premium = any(k in q for k in ("보험료", "월납", "납입금", "얼마내"))
@@ -64,18 +104,29 @@ def contract_answer(question, customer_name, policies, *, monthly_premium, is_lu
     return f"{customer_name} 고객\n" + "\n".join(lines)
 
 
-def shortfall_answer(question, customer_name, items):
+def shortfall_answer(question, customer_name, items, *, combined=False):
     q = _compact(question)
-    if not any(word in q for word in ("부족", "모자", "모자라", "차액", "더필요", "부족분", "차이")):
+    gap_requested = any(word in q for word in ("부족", "모자", "차액", "더필요", "차이"))
+    if not gap_requested and not combined:
         return None
     rest = q.replace(_compact(customer_name), "")
-    specific = [key for key in ("유사암", "고액암", "소액암", "재진단암", "전이암", "갑상선암", "뇌출혈", "뇌경색", "급성심근경색") if key in rest]
-    if specific:
-        items = [r for r in items if any(key in _compact(r.get("name")) for key in specific)]
     exact = [r for r in items if _compact(r.get("name")) and _compact(r["name"]) in rest]
     matched = [r for r in exact if not any(_compact(r["name"]) != _compact(other["name"]) and
                _compact(r["name"]) in _compact(other["name"]) for other in exact)]
-    if not matched and not any(word in rest for word in ("진단비", "치료비", "입원비", "수술비", "특약")):
+    for term, labels in _DIAGNOSIS_LABELS.items():
+        if term not in rest:
+            continue
+        # Disease names alone denote diagnosis cover. A named surgery or treatment
+        # benefit must not acquire the separate diagnosis row.
+        if re.search(re.escape(term) + r"(?:질환)?(?:의)?(?:수술|치료|입원|통원|일당)", rest):
+            continue
+        for row in items:
+            if _compact(row.get("name")) in labels and row not in matched:
+                matched.append(row)
+    specific = [key for key in ("일반암", "유사암", "고액암", "소액암", "재진단암", "전이암", "갑상선암", "뇌혈관", "뇌출혈", "뇌경색", "급성심근경색") if key in rest]
+    if specific:
+        matched = [r for r in matched if any(key in _compact(r["name"]) for key in specific)]
+    if not matched and not specific and not any(word in rest for word in ("진단비", "치료비", "입원비", "수술비", "특약")):
         tokens = re.findall(r"[가-힣A-Za-z0-9]+", question.replace(customer_name, ""))
         matched = [r for r in items if any(
             token in _compact(r.get("name")) for token in ("암", "뇌", "심장", "치아", "골절", "입원", "수술")
@@ -85,7 +136,7 @@ def shortfall_answer(question, customer_name, items):
         r"보험사|원본|모아둠|기준|각각|목록|얼마|알려줘|보여줘|이야|야|는|은|이|가|을|를|[?.!])+", rest):
         matched = items
     if not matched:
-        return f"{customer_name} 고객의 보장분석에서 해당 담보를 찾지 못했습니다. 부족액을 확인할 담보명을 알려주세요."
+        return f"{customer_name} 고객의 보장분석에서 해당 담보를 찾지 못했습니다. 확인할 담보명을 알려주세요."
     lines = []
     for row in matched:
         cur = _stored_won(row.get("current_amount", row.get("current")))
@@ -93,13 +144,22 @@ def shortfall_answer(question, customer_name, items):
         unknown = row.get("amount_status") not in (None, "", "known", "explicit_zero")
         if row.get("basis") == "모아둠 기준":
             unknown = row.get("gap_amount") is None
-        if unknown or cur is None or goal is None:
-            lines.append(f"{row['name']}: 가입금액 또는 권장금액 확인이 필요해 부족액을 계산할 수 없습니다.")
-            continue
-        gap = max(0, goal-cur)
         basis = f" · {row['basis']}" if row.get("basis") else ""
         page = f" · 원본 {row['source_page']}쪽" if row.get("source_page") else ""
-        lines.append(f"{row['name']}: 부족액 {gap:,}원 (권장 {goal:,}원, 가입 {cur:,}원){basis}{page}")
+        goal_page = row.get("recommendation_page")
+        if goal_page and goal_page != row.get("source_page"):
+            page += f" · 권장·진단 {goal_page}쪽"
+        if gap_requested and (unknown or cur is None or goal is None):
+            status = f" · 원본 판정 {row['source_status']}" if row.get("source_status") else ""
+            lines.append(f"{row['name']}: 가입금액 또는 권장금액 확인이 필요해 부족액을 계산할 수 없습니다.{status}{basis}{page}")
+        elif gap_requested:
+            lines.append(f"{row['name']}: 부족액 {max(0, goal-cur):,}원 (권장 {goal:,}원, 가입 {cur:,}원){basis}{page}")
+        else:
+            current = "확인 필요" if unknown or cur is None else f"{cur:,}원"
+            target = "확인 필요" if goal is None else f"{goal:,}원"
+            lines.append(f"{row['name']}: 가입금액 {current} · 권장금액 {target}{basis}{page}")
+    lines.extend(f"{term}: 보장분석에서 해당 담보를 찾지 못했습니다."
+                 for term in specific if not any(term in _compact(r["name"]) for r in matched))
     return f"{customer_name} 고객의 보장분석 기준입니다.\n" + "\n".join(lines)
 
 

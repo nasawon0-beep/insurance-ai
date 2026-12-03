@@ -974,10 +974,22 @@ def _direct_db_answer(conn, question: str, history: Optional[list], customer_id:
     policies = repo.list_policies(conn, customer_id)
     if own_only:
         policies = [p for p in policies if p.get("is_own")]
-    fact = assistant_facts.contract_answer(q, customer_name, policies, monthly_premium=_monthly_premium,
+    parts = assistant_facts.consultation_parts(q, policies)
+    contract_question = parts[0] if parts else q
+    fact = assistant_facts.contract_answer(contract_question, customer_name, policies, monthly_premium=_monthly_premium,
                                            is_lump_sum=_is_lump_sum, policy_line=_policy_line)
-    coverage_items = [] if fact else _latest_coverage_items(conn, customer_id, moadoom_basis="모아둠" in q)
-    if not fact:
+    coverage_items = []
+    if parts or not fact:
+        coverage_items = _latest_coverage_items(conn, customer_id, moadoom_basis="모아둠" in q)
+    if parts:
+        scope_is_limited = own_only or assistant_facts.contract_scope_specified(q, policies)
+        customer_wide = any(k in re.sub(r"\s", "", parts[1]) for k in ("고객전체", "전체계약기준", "전체보장분석"))
+        if scope_is_limited and not customer_wide:
+            coverage_text = "해당 상품·계약만의 보장액과 부족액은 고객 전체 보장분석으로 계산할 수 없습니다. 상품별 가입 담보 원장을 확인해 주세요."
+        else:
+            coverage_text = assistant_facts.shortfall_answer(parts[1], customer_name, coverage_items, combined=True)
+        fact = "\n\n".join(s for s in (fact, coverage_text) if s)
+    elif not fact:
         fact = assistant_facts.shortfall_answer(q, customer_name, coverage_items)
     if not fact:
         fact = _policy_coverage_direct_answer(conn, customer_id, customer_name, q)

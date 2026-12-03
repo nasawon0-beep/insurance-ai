@@ -2,9 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { useAssistant } from "./AssistantContext";
 
 const EXAMPLES = [
+  "[고객명] 유지 중인 계약은 몇 건이고, 일반암 진단비는 권장액보다 얼마나 부족해?",
+  "[고객명] 유지 계약의 월 보험료와 유사암 진단비 부족액을 같이 알려줘.",
+  "[고객명] 유지 중인 계약 건수와 월 보험료, 일반암과 유사암의 가입금액을 함께 보여줘.",
+  "[고객명] 한 달에 보험료 얼마 내고, 일반암은 얼마나 보장돼?",
+  "[고객명] [상품명] 만기는 언제야?",
+];
+const MORE_EXAMPLES = [
+  "[고객명] 유지 중인 계약 중 가장 빠른 만기와 일반암 진단비 가입금액을 같이 확인해줘.",
   "월 보험료 다 합치면 얼마야?",
   "[고객명] 유지 중인 계약만 몇 건이야?",
-  "[고객명] [상품명] 만기는 언제야?",
   "[고객명] 암진단비가 권장액보다 얼마나 부족해?",
   "[고객명] 월 보험료와 가장 빠른 만기를 같이 알려줘.",
   "이번 달 생일인 고객 있어?",
@@ -15,6 +22,7 @@ const EXAMPLES = [
 export default function AssistantScreen({ onOpenCustomer }: { onOpenCustomer: (id: string) => void }) {
   const { messages, busy, err, sendQuestion, clearMessages } = useAssistant();
   const [input, setInput] = useState("");
+  const [moreExamples, setMoreExamples] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -81,7 +89,7 @@ export default function AssistantScreen({ onOpenCustomer }: { onOpenCustomer: (i
           <div style={{ textAlign: "center", padding: "32px 0" }}>
             <p className="example-header" style={{ marginTop: 0, marginBottom: 16, fontSize: "1rem", fontWeight: 500 }}>예시 질문을 선택해보세요</p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-              {EXAMPLES.map((ex) => (
+              {(moreExamples ? [...EXAMPLES, ...MORE_EXAMPLES] : EXAMPLES).map((ex) => (
                 <button
                   key={ex}
                   onClick={() => send(ex)}
@@ -101,6 +109,10 @@ export default function AssistantScreen({ onOpenCustomer }: { onOpenCustomer: (i
                 </button>
               ))}
             </div>
+            <button type="button" className="example-button" aria-expanded={moreExamples}
+              onClick={() => setMoreExamples(value => !value)} style={{ marginTop: 12 }}>
+              {moreExamples ? "예시 접기" : "예시 더 보기"}
+            </button>
           </div>
         )}
 
