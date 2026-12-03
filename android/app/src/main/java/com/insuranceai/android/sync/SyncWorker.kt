@@ -16,11 +16,14 @@ import java.util.concurrent.TimeUnit
 class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as InsuranceAiApplication
+        val account = app.container.accountRepository
+        val generation = account.activeGeneration() ?: return Result.success()
         return try {
             if (app.container.syncRepository.syncOnce()) Result.success() else Result.success()
         } catch (error: Exception) {
+            if (account.activeGeneration() != generation) return Result.success()
             val failure = workerFailure(error, runAttemptCount)
-            app.container.syncRepository.recordWorkerFailure(failure.status)
+            app.container.syncRepository.recordWorkerFailure(failure.status) { account.activeGeneration() == generation }
             if (failure.retry) Result.retry() else Result.failure()
         }
     }

@@ -143,6 +143,8 @@ class PairingCoordinator(private val actions: PairingActions) {
         val causes = generateSequence(error) { it.cause }.take(16).toList()
         val networkChecks = CONNECTION_FAILURE_GUIDANCE
         return when {
+            causes.any { it is com.insuranceai.android.auth.AccountConnectionException || it is com.insuranceai.android.auth.AccountLoginRequired || it is com.insuranceai.android.auth.AccountNetworkUnavailable } ->
+                causes.first { it is com.insuranceai.android.auth.AccountConnectionException || it is com.insuranceai.android.auth.AccountLoginRequired || it is com.insuranceai.android.auth.AccountNetworkUnavailable }.message!!
             causes.any { it is javax.net.ssl.SSLException || it is java.security.cert.CertificateException } ->
                 "PC TLS 보안 연결 실패 · PC 화면의 주소와 인증서 지문을 확인하세요. 인증서 검증을 끄지 마세요"
             causes.any { it is java.net.SocketTimeoutException } ->

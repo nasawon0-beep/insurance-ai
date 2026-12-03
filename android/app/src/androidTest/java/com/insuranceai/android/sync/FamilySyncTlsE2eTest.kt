@@ -1,6 +1,8 @@
 package com.insuranceai.android.sync
 
 import android.content.Context
+import android.content.ContextWrapper
+import com.insuranceai.android.auth.*
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -45,6 +47,23 @@ class FamilySyncTlsE2eTest {
         assumeTrue("scratch TLS server arguments required", endpoint.isNotBlank() && pin.isNotBlank() && code.isNotBlank())
 
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferenceName = "qa-tls-account-${java.util.UUID.randomUUID()}"
+        val accountContext = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int) = context.getSharedPreferences(preferenceName, mode)
+            override fun getDatabasePath(name: String) = java.io.File(context.cacheDir, preferenceName)
+        }
+        val crypto = EncryptionService(FixedCryptoKeyProvider(ByteArray(32){1}, ByteArray(32){2}, ByteArray(32){3}))
+        val gate = SyncRunGate()
+        var wrongAccount = true
+        val accounts = AccountRepository(accountContext, crypto, gate, object : CentralAccountService {
+            override suspend fun login(email: String, password: String) = CentralSession(
+                AccountIdentity(CENTRAL_ISSUER, if (wrongAccount) "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" else "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), email,
+                if (wrongAccount) "synthetic-wrong-central-token-for-tests" else "synthetic-central-access-token-for-tests", "synthetic-refresh-token-not-transmitted", System.currentTimeMillis()/1000+3600)
+            override suspend fun validate(session: CentralSession, allowOffline: Boolean) = session
+        })
+        accounts.login("synthetic@example.invalid", "synthetic-password")
+        accounts.unlock()
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -56,7 +75,23 @@ class FamilySyncTlsE2eTest {
                     AuthenticationGate(),
                 ),
                 settings = SyncSettings(E2ePreferenceStore(), E2eTokenCipher),
+                client = LanSyncClient(accounts),
+                syncRunGate = gate,
+                requireAccount = accounts::requireReady,
             )
+            try {
+                repository.pairAndSave(PairingRequest(endpoint, pin, code, "다른 계정"))
+                org.junit.Assert.fail("wrong account was paired")
+            } catch (expected: AccountConnectionException) {
+                org.junit.Assert.assertTrue(expected.message!!.contains("계정이 다릅니다"))
+            }
+            assertEquals(false, repository.isConnectionConfigured())
+            accounts.logout()
+            wrongAccount = false
+            accounts.login("correct@example.invalid", "synthetic-password")
+            accounts.unlock()
+            org.junit.Assert.assertTrue(accounts.state.value.needsReset)
+            accounts.confirmReset { repository.prepareNewPc() }
             repository.pairAndSave(PairingRequest(endpoint, pin, code, "모아둠 가족 E2E"))
             assertEquals(true, repository.syncOnce())
 
@@ -72,6 +107,7 @@ class FamilySyncTlsE2eTest {
             assertEquals(2, database.customerDao().observeAll().first().size)
         } finally {
             database.close()
+            context.deleteSharedPreferences(preferenceName)
         }
     }
 }

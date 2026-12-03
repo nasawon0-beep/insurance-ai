@@ -134,7 +134,7 @@ data class LanSyncResponse(
 )
 
 /** HTTPS-only client that trusts exactly one user-confirmed leaf certificate pin. */
-class LanSyncClient {
+class LanSyncClient(private val account: com.insuranceai.android.auth.AccountRepository? = null) {
     suspend fun post(connection: SyncConnection, path: String, body: JSONObject, authenticated: Boolean = true): JSONObject =
         postWithPeerIdentity(connection, path, body, authenticated).body
 
@@ -145,6 +145,12 @@ class LanSyncClient {
         authenticated: Boolean = true,
     ): LanSyncResponse =
         withContext(Dispatchers.IO) {
+            account?.requireReady()
+            // Capability check precedes one-time code consumption on an older PC.
+            if (account != null && path in setOf("/v1/pair", "/v1/recover")) {
+                postWithPeerIdentity(connection, "/v1/account/check", JSONObject(), authenticated = false)
+            }
+            val accountProof = if (account != null && path in setOf("/v1/pair", "/v1/recover", "/v1/account/check", "/v1/account/bind")) account.proof() else null
             require(connection.endpoint.startsWith("https://")) { "HTTPS endpoint required" }
             val pin = connection.certificateSha256.lowercase().replace(":", "")
             require(pin.matches(Regex("[0-9a-f]{64}"))) { "Invalid certificate pin" }
@@ -168,20 +174,34 @@ class LanSyncClient {
             val connectionUrl = URL(connection.endpoint + path)
             val http = (connectionUrl.openConnection() as HttpsURLConnection).apply {
                 sslSocketFactory = ssl.socketFactory
+                instanceFollowRedirects = false
                 requestMethod = "POST"
                 connectTimeout = 8_000
                 readTimeout = 20_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                accountProof?.let { setRequestProperty("X-Moadoom-Account-Token", it) }
                 if (authenticated) setRequestProperty("Authorization", "Bearer ${connection.token}")
             }
             http.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = http.responseCode
             val text = (if (code in 200..299) http.inputStream else http.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw LanSyncHttpException(code)
+            http.disconnect()
+            account?.requireReady()
+            if (code !in 200..299) {
+                val detail = runCatching { JSONObject(text).optString("detail") }.getOrDefault("")
+                if (detail == "pc_account_mismatch") throw com.insuranceai.android.auth.AccountConnectionException("PC와 휴대폰의 로그인 계정이 다릅니다. 같은 계정으로 로그인해 주세요.")
+                if (detail in setOf("account_login_required", "account_email_not_confirmed")) throw com.insuranceai.android.auth.AccountLoginRequired()
+                if (path == "/v1/account/check" && code == 404 || detail == "pc_account_verification_unavailable")
+                    throw com.insuranceai.android.auth.AccountConnectionException("PC 프로그램을 최신 버전으로 업데이트하고 다시 로그인해 주세요.")
+                if (detail == "account_verification_unavailable") throw com.insuranceai.android.auth.AccountNetworkUnavailable()
+                throw LanSyncHttpException(code)
+            }
+            val responseBody = JSONObject(text)
+            if (accountProof != null) account?.verifyPcResponse(responseBody)
             LanSyncResponse(
-                body = JSONObject(text),
+                body = responseBody,
                 peerCertificateSha256 = peerLeaf.get()
                     ?: throw CertificateException("Missing validated peer certificate"),
                 peerSpkiSha256 = peerSpki.get()

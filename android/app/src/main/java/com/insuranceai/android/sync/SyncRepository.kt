@@ -57,10 +57,11 @@ class SyncRepository(
     private val database: AppDatabase,
     private val encryption: EncryptionService,
     private val settings: SyncSettings,
-    private val client: LanSyncClient = LanSyncClient()
+    private val client: LanSyncClient = LanSyncClient(),
+    private val syncRunGate: SyncRunGate = SyncRunGate(),
+    private val requireAccount: () -> Unit = {},
 ) : PairingActions, RecoveryActions, ConflictResolutionActions, AddressContinuityActions, DiscoveredAddressActions {
     private val syncDao = database.syncDao()
-    private val syncRunGate = SyncRunGate()
 
     fun observeConflicts(): Flow<List<SyncConflictEntity>> = syncDao.observeConflicts()
     fun observeState(): Flow<SyncStateEntity?> = syncDao.observeState()
@@ -78,7 +79,9 @@ class SyncRepository(
         syncDao.saveState(state.copy(lastError = message))
     }
 
-    suspend fun recordWorkerFailure(message: String) = recordBlocked(message)
+    suspend fun recordWorkerFailure(message: String, stillOwned: () -> Boolean = { true }) = syncRunGate.run {
+        if (stillOwned()) { requireAccount(); recordBlocked(message) }
+    }
 
     private suspend fun clearBlockedAfterVerifiedRecovery() {
         val state = syncDao.state() ?: return
@@ -94,6 +97,7 @@ class SyncRepository(
     }
 
     override suspend fun recoverAndPromote(request: RecoveryRequest) = syncRunGate.run {
+        requireAccount()
         val old = settings.load() ?: error("기존 연결 정보가 없습니다")
         val expectedDevice = old.deviceId ?: error("기존 연결 확인 정보가 없습니다")
         val expectedInstance = old.pcInstanceId ?: error("기존 PC 확인 정보가 없습니다")
@@ -231,6 +235,7 @@ class SyncRepository(
     fun hasDetachedData(): Boolean = settings.hasDetachedData()
 
     suspend fun disconnect() = syncRunGate.run {
+        requireAccount()
         settings.disconnect()
         recordBlocked("연결 해제됨 · 폰의 자료는 보관 중이며 자동 전송하지 않습니다")
     }
@@ -250,6 +255,7 @@ class SyncRepository(
     }
 
     override suspend fun pairAndSave(request: PairingRequest): Unit = syncRunGate.run {
+        requireAccount()
         check(!settings.isConfigured()) { "한 번에 PC 한 대만 연결할 수 있습니다. 기존 연결을 먼저 해제하세요" }
         check(!settings.hasDetachedData()) { "새 PC 연결 전에 이전 PC 자료를 정리해 주세요" }
         val provisional = SyncConnection(request.endpoint.trimEnd('/'), request.certificatePin, "")
@@ -282,6 +288,7 @@ class SyncRepository(
     }
 
     override suspend fun verifyAndUpdateAddress(request: AddressContinuityRequest) = syncRunGate.run {
+        requireAccount()
         val old = settings.load() ?: error("페어링이 필요합니다")
         val candidate = SyncConnection(
             endpoint = request.endpoint.trimEnd('/'),
@@ -323,6 +330,7 @@ class SyncRepository(
     }
 
     override suspend fun verifyAndUpdateDiscoveredAddress(candidate: DiscoveredPc) = syncRunGate.run {
+        requireAccount()
         val old = settings.load() ?: error("페어링이 필요합니다")
         require(mayProbeDiscoveredCandidate(old.pcInstanceId, candidate)) { "Discovered PC identity mismatch" }
         val discoveredConnection = old.copy(endpoint = candidate.endpoint.trimEnd('/'))
@@ -360,6 +368,7 @@ class SyncRepository(
     }
 
     override suspend fun verifyCurrentAddress(): Boolean = syncRunGate.run {
+        requireAccount()
         val current = settings.load() ?: return@run false
         val expectedInstance = current.pcInstanceId ?: return@run false
         val expectedDevice = current.deviceId ?: return@run false
@@ -395,6 +404,7 @@ class SyncRepository(
     }
 
     override suspend fun syncOnce(): Boolean = syncRunGate.run {
+        requireAccount()
         if (settings.registrationState() != ConnectionRegistrationState.ACTIVE) return@run false
         val connection = settings.load() ?: return@run false
         try {

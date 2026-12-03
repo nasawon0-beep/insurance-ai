@@ -60,6 +60,7 @@ fun InsuranceAiApp(
     sessionManager: SessionManager,
     authenticationGate: AuthenticationGate,
     authenticationAvailability: AuthenticationAvailability,
+    startAtSync: Boolean = false,
     onSecuritySettings: () -> Unit = {},
     onCredentialAuthenticate: ((onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit)? = null,
     onAuthenticate: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit
@@ -104,7 +105,9 @@ fun InsuranceAiApp(
                 ) { padding ->
                     NavHost(
                         navController = navController,
-                        startDestination = if (sessionManager.isSessionValid()) Route.Customers.value else Route.Login.value,
+                        startDestination = if (sessionManager.isSessionValid()) {
+                            if (startAtSync) Route.Sync.value else Route.Customers.value
+                        } else Route.Login.value,
                         modifier = Modifier.padding(padding)
                     ) {
                         composable(Route.Login.value) {

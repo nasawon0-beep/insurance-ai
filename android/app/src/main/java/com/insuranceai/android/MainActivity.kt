@@ -13,11 +13,19 @@ import android.view.WindowManager
 import android.view.Window
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.insuranceai.android.auth.BiometricAuthManager
 import com.insuranceai.android.auth.AuthenticationAvailability
 import com.insuranceai.android.auth.SessionManager
@@ -56,7 +64,30 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val container = (application as InsuranceAiApplication).container
+            val accountState by container.accountRepository.state.collectAsState()
+            LaunchedEffect(accountState.ready) {
+                if (accountState.ready) container.foregroundSyncLifecycleCoordinator.resume(
+                    sessionValid = sessionManager.isSessionValid(),
+                    connectionConfigured = container.syncSettings.isReadyForAutomaticSync(),
+                )
+            }
+            com.insuranceai.android.ui.AccountGate(
+                repository = container.accountRepository,
+                availability = authenticationAvailability,
+                onSecuritySettings = { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+                authenticate = { credential, success, error -> authenticate(success, error, credential) },
+                clearLocalData = { container.syncRepository.prepareNewPc() },
+                beforeLogout = { sessionManager.endSession(); container.accountRepository.lock() },
+            ) {
+            // Clear account-owned navigation state on lock/logout without clearing the Activity's
+            // BiometricViewModel, whose callbacks must survive cancellation and subsequent login.
+            val accountViewModels = remember {
+                object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+            }
+            DisposableEffect(accountViewModels) { onDispose { accountViewModels.viewModelStore.clear() } }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides accountViewModels) {
             InsuranceAiApp(
+                startAtSync = !container.syncSettings.isConfigured(),
                 sessionManager = sessionManager,
                 authenticationGate = container.authenticationGate,
                 authenticationAvailability = authenticationAvailability,
@@ -66,6 +97,15 @@ class MainActivity : FragmentActivity() {
                     authenticate(onSuccess, onError)
                 }
             )
+            }
+            }
+        }
+        lifecycleScope.launch {
+            while (true) {
+                delay(10_000)
+                val account = (application as InsuranceAiApplication).container.accountRepository
+                if (!sessionManager.isSessionValid() || !account.isReady()) account.lock()
+            }
         }
     }
 
@@ -76,8 +116,9 @@ class MainActivity : FragmentActivity() {
                 sessionManager.startSession(UUID.randomUUID().toString())
                 container.authenticationGate.onAuthenticationSucceeded()
                 lifecycleScope.launch {
+                    if (!container.accountRepository.isReady()) return@launch
                     container.foregroundSyncLifecycleCoordinator.resume(
-                        sessionValid = sessionManager.isSessionValid(),
+                        sessionValid = sessionManager.isSessionValid() && container.accountRepository.isReady(),
                         connectionConfigured = container.syncSettings.isReadyForAutomaticSync(),
                     )
                 }
@@ -88,7 +129,7 @@ class MainActivity : FragmentActivity() {
                 authenticationAvailability = biometricAuthManager.availability()
                 onError(error)
             },
-            credentialOnly = credentialOnly,
+            credentialOnly = credentialOnly || container.accountRepository.state.value.credentialOnly,
         )
     }
 
@@ -137,8 +178,9 @@ class MainActivity : FragmentActivity() {
         if (::biometricAuthManager.isInitialized) authenticationAvailability = biometricAuthManager.availability()
         val container = (application as InsuranceAiApplication).container
         lifecycleScope.launch {
+            if (!sessionManager.isSessionValid() || !container.accountRepository.isReady()) return@launch
             container.foregroundSyncLifecycleCoordinator.resume(
-                sessionValid = sessionManager.isSessionValid(),
+                sessionValid = sessionManager.isSessionValid() && container.accountRepository.isReady(),
                 connectionConfigured = container.syncSettings.isReadyForAutomaticSync(),
             )
         }

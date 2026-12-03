@@ -37,6 +37,8 @@ class AppContainer(application: Application) {
     val syncResumeCoordinator = SyncResumeCoordinator(syncEnqueuer)
     val authenticationGate = AuthenticationGate()
     val encryptionService = EncryptionService(keyStoreManager, authenticationGate)
+    val accountSyncGate = com.insuranceai.android.sync.SyncRunGate()
+    val accountRepository = com.insuranceai.android.auth.AccountRepository(application, encryptionService, accountSyncGate)
     val database: AppDatabase by lazy {
         AppDatabase.create(application, keyStoreManager.getOrCreateDbPassphrase())
     }
@@ -59,7 +61,8 @@ class AppContainer(application: Application) {
         SyncSettings(application, encryptionService)
     }
     val syncRepository: SyncRepository by lazy {
-        SyncRepository(database, encryptionService, syncSettings)
+        SyncRepository(database, encryptionService, syncSettings,
+            com.insuranceai.android.sync.LanSyncClient(accountRepository), accountSyncGate, accountRepository::requireReady)
     }
     val pcAutoReconnectCoordinator: PcAutoReconnectCoordinator by lazy {
         PcAutoReconnectCoordinator(

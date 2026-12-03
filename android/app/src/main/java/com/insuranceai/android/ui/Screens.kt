@@ -868,6 +868,7 @@ fun SyncScreen(
             contentPadding = PaddingValues(22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            item { AccountSettingsCard() }
             item {
                 if (registered) MoaCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

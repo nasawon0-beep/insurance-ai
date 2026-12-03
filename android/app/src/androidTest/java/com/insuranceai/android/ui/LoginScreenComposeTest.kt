@@ -23,7 +23,10 @@ class LoginScreenComposeTest {
                     androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL))
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.onNodeWithText("휴대폰 잠금으로 시작").assertIsEnabled()
+            compose.onNodeWithText("로그인 후 휴대폰 인증").assertIsNotEnabled()
+            compose.onNodeWithText("이메일").performTextReplacement("synthetic@example.invalid")
+            compose.onNode(hasSetTextAction() and hasText("비밀번호")).performTextReplacement("synthetic-password")
+            compose.onNodeWithText("로그인 후 휴대폰 인증").assertIsEnabled()
             compose.onNodeWithText("생체 인증을 사용할 수 없습니다").assertDoesNotExist()
         }
     }

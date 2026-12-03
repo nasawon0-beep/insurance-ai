@@ -67,6 +67,15 @@ class RecoveryCoordinator(private val actions: RecoveryActions) {
                     "기존 연결 복구 실패 · 기존 자료는 그대로입니다"
                 })
                 return
+            } catch (error: com.insuranceai.android.auth.AccountConnectionException) {
+                update(error.message!!)
+                return
+            } catch (error: com.insuranceai.android.auth.AccountLoginRequired) {
+                update(error.message!!)
+                return
+            } catch (error: com.insuranceai.android.auth.AccountNetworkUnavailable) {
+                update(error.message!!)
+                return
             } catch (_: Throwable) {
                 update("기존 연결 복구 실패 · 기존 연결 정보와 미전송 자료는 그대로입니다")
                 return
