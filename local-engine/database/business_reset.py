@@ -26,7 +26,7 @@ BUSINESS_TABLES=(
 )
 PRESERVED_TABLES=frozenset({
     'app_settings','usage_log','audit_log','rrn_access_log','coverage_catalog','coverage_adjustment_factors',
-    'sync_devices','sync_device_list_hidden','sync_pairing_codes','sync_recovery_codes','sync_pairing_rate_limits',
+    'sync_devices','sync_device_accounts','sync_device_list_hidden','sync_pairing_codes','sync_recovery_codes','sync_pairing_rate_limits',
 })
 
 def sync_is_held(conn) -> bool:

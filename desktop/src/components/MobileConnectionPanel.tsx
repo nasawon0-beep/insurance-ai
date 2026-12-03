@@ -323,6 +323,7 @@ export default function MobileConnectionPanel({ visible = true }: { visible?: bo
   return (
     <div className="mobile-connection" style={{ border: "1px solid var(--color-border-default)", borderRadius: 8, padding: 12, marginBottom: 12, background: "var(--color-bg-surface)" }}>
       <div style={{ marginBottom: 8 }}><b>모바일 연결</b></div>
+      <p>휴대폰 앱에서 이 PC와 같은 모아둠 계정으로 로그인한 뒤 QR을 스캔하세요. 휴대폰은 PC 한 대에만 연결됩니다.</p>
       <p style={{ fontSize: "0.9375rem", lineHeight: 1.7 }}>같은 Wi-Fi 또는 핫스팟 연결 → 연결 시작 → QR로 폰 연결</p>
       <p role="status" style={{ fontSize: "0.9375rem" }}><b className={devicesKnown && activeDevices > 0 ? "mc-registered" : ""}>{devicesKnown ? `등록된 휴대폰 ${activeDevices}대` : "등록 기기 목록 확인 필요"}</b>
         <span style={{ color: "var(--color-text-primary)" }}> · {statusKnown ? status.running ? "PC 연결 기능 켜짐" : status.starting ? slow ? "연결 시작 지연" : "연결 준비 중" : "PC 연결 기능 꺼짐" : "PC 상태 확인 필요"}</span>

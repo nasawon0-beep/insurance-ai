@@ -10,10 +10,12 @@ from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from .bridge import ProductionBridge
 from .store import AuthError, PairingRateLimitError, SyncStore, ValidationError
 from authority_clock import AuthorityClock
+from .account_auth import MobileAccountVerifier, AccountProofError, AccountProofUnavailable
 
 SYNC_SCHEMA_VERSION = 2
 FAMILY_CAPABILITY = "family_relationship.v1"
@@ -26,6 +28,7 @@ def create_app(
     enable_production_bridge: bool = True,
     pc_instance_id: str | None = None,
     tls_identity_spki_sha256: str | None = None,
+    account_verifier: MobileAccountVerifier | None = None,
 ) -> FastAPI:
     if pc_instance_id is not None and re.fullmatch(r"[0-9a-f]{32}", pc_instance_id) is None:
         raise ValueError("invalid PC instance identity")
@@ -40,6 +43,7 @@ def create_app(
     app = FastAPI(title="MoaDoom LAN Sync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.sync_store = store
     app.state.production_bridge = bridge
+    account_verifier = account_verifier or MobileAccountVerifier.from_environment()
     # Deadline is supplied by the verified native account launcher, not a phone.
     raw_deadline = os.environ.get('MOADOOM_ACCOUNT_EXPIRES_AT')
     try:
@@ -60,13 +64,56 @@ def create_app(
         response.headers['Cache-Control'] = 'no-store'
         return response
 
-    def auth(authorization: str | None):
+    def auth(authorization: str | None, *, require_account: bool = True):
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(status_code=401, detail="paired device token required")
         try:
-            return store.authenticate(authorization.removeprefix("Bearer ").strip())
+            ctx = store.authenticate(authorization.removeprefix("Bearer ").strip())
+            if require_account:
+                if account_verifier is None:
+                    raise HTTPException(status_code=503, detail="pc_account_verification_unavailable")
+                store.require_account_binding(ctx, account_verifier.identity)
+            return ctx
         except AuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    async def verify_account(request: Request):
+        if account_verifier is None:
+            raise HTTPException(status_code=503, detail="pc_account_verification_unavailable")
+        source = request.client.host if request.client else "unknown"
+        try:
+            bucket = store._begin_pairing_attempt("account:" + source)
+        except PairingRateLimitError as error:
+            raise HTTPException(status_code=429, detail="pairing temporarily unavailable", headers={"Retry-After": str(error.retry_after)}) from None
+        try:
+            identity = await run_in_threadpool(account_verifier.verify, request.headers.get("X-Moadoom-Account-Token"))
+        except AccountProofError as error:
+            store._finish_pairing_attempt(bucket, succeeded=False)
+            raise HTTPException(status_code=403 if str(error) == "pc_account_mismatch" else 401, detail=str(error)) from None
+        except AccountProofUnavailable:
+            raise HTTPException(status_code=503, detail="account_verification_unavailable") from None
+        store._finish_pairing_attempt(bucket, succeeded=True)
+        if account_deadline is not None and not account_clock.valid_until(account_deadline):
+            raise HTTPException(status_code=401, detail="account_session_expired")
+        return identity
+
+    def account_response(identity):
+        return {"account_issuer": identity.issuer, "account_subject": identity.subject,
+                "pc_instance_id": pc_instance_id, "account_binding_version": 1}
+
+    @app.post("/v1/account/check")
+    async def check_account(request: Request):
+        return account_response(await verify_account(request))
+
+    @app.post("/v1/account/bind")
+    async def bind_account(request: Request, authorization: str | None = Header(default=None)):
+        ctx = auth(authorization, require_account=False)
+        identity = await verify_account(request)
+        try:
+            store.bind_account(ctx, identity)
+        except AuthError:
+            raise HTTPException(status_code=403, detail="pc_account_mismatch") from None
+        return {**account_response(identity), "device_id": ctx.device_id}
 
     if bridge is not None:
         from .profile_read import add_profile_reads
@@ -74,11 +121,12 @@ def create_app(
 
     @app.post("/v1/pair")
     async def pair(request: Request) -> dict[str, Any]:
+        identity = await verify_account(request)
         body = await request.json()
         source = request.client.host if request.client is not None else "unknown"
         try:
-            paired = store.pair_device(str(body.get("code", "")), str(body.get("device_name", "")), source)
-            response = asdict(paired)
+            paired = store.pair_device(str(body.get("code", "")), str(body.get("device_name", "")), source, account_identity=identity)
+            response = {**asdict(paired), **account_response(identity)}
             if pc_instance_id is not None:
                 response["pc_instance_id"] = pc_instance_id
             if tls_identity_spki_sha256 is not None:
@@ -95,6 +143,7 @@ def create_app(
 
     @app.post("/v1/recover")
     async def recover(request: Request) -> dict[str, Any]:
+        identity = await verify_account(request)
         if pc_instance_id is None:
             raise HTTPException(status_code=404, detail="recovery unavailable")
         body = await request.json()
@@ -107,8 +156,9 @@ def create_app(
                 str(body.get("pc_instance_id", "")),
                 pc_instance_id,
                 source,
+                account_identity=identity,
             )
-            response = {"device_id": recovered.device_id, "pc_instance_id": pc_instance_id}
+            response = {"device_id": recovered.device_id, **account_response(identity)}
             if tls_identity_spki_sha256 is not None:
                 response["tls_identity_spki_sha256"] = tls_identity_spki_sha256
             return response

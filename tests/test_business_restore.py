@@ -38,7 +38,7 @@ def test_restore_recovers_original_sync_and_preserves_current_auth(business):
 
 def test_restore_api_status_auth_exclusive_gate_and_stopped_listener(business,monkeypatch):
     from fastapi import FastAPI
-    from fastapi.testclient import TestClient
+    from mobile_account_test_helpers import TestClient
     from contextlib import nullcontext,contextmanager
     from database.reset_activity import BusinessResetActivityMiddleware,REQUESTS
     import database.reset_router as api
@@ -165,8 +165,8 @@ def test_delayed_old_reset_request_cannot_erase_restored_workspace(business):
 
 
 def test_existing_phone_queue_after_restore_uses_normal_conflict_preservation(business):
-    from fastapi.testclient import TestClient
-    from lan_sync.app import create_app
+    from mobile_account_test_helpers import TestClient
+    from mobile_account_test_helpers import create_app
     c,s,b,phone,path=business
     customer_id=c.execute('SELECT id FROM customers').fetchone()[0]
     base=s.get_entity('customer',customer_id)

@@ -13,6 +13,7 @@
   "tests/test_customers_api.py",
   "tests/test_engine_auth.py",
   "tests/test_mobile_key_owner.py",
+  "tests/test_mobile_account_binding.py",
   "tests/test_nsis_shortcut_name.py",
   "tests/test_protected_business_key.py",
   "tests/test_rag_encryption.py",

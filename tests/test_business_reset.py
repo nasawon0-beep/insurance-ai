@@ -18,6 +18,8 @@ def business(tmp_path,monkeypatch):
     repo.create_consultation(c,customer['id'],{'consulted_at':'2026-01-01','content':'fixture consultation'})
     s=SyncStore(tmp_path/'synthetic.sqlite3');s.initialize();b=ProductionBridge(s);b.initialize();b.refresh()
     code=s.create_pairing_code('fixture');phone=s.pair_device(code.code,'fixture-phone','192.0.2.1')
+    from mobile_account_test_helpers import verifier
+    s.bind_account(s.authenticate(phone.token),verifier().identity)
     c.execute("INSERT INTO app_settings VALUES('retained-setting','yes','now')");c.commit()
     (tmp_path/'original.pdf').write_bytes(b'%PDF-synthetic');(tmp_path/'old-backup.enc').write_bytes(b'old-synthetic')
     yield c,s,b,phone,tmp_path
@@ -30,11 +32,13 @@ def service():
 def test_reset_is_atomic_business_only_encrypted_and_idempotent(business):
     c,s,b,phone,path=business
     before=[tuple(r) for r in c.execute('SELECT * FROM sync_devices')]
+    account_before=[tuple(r) for r in c.execute('SELECT * FROM sync_device_accounts')]
     result=service()(c,confirmation='초기화',confirmed=True,request_id='a'*32,backup_directory=path/'backups')
     assert result['sync_paused'] is True
     for table in ['customers','policies','consultations','sync_entities','sync_changes','sync_operations']:
         assert c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]==0
     assert [tuple(r) for r in c.execute('SELECT * FROM sync_devices')]==before
+    assert [tuple(r) for r in c.execute('SELECT * FROM sync_device_accounts')]==account_before
     assert s.authenticate(phone.token).device_id==phone.device_id
     assert c.execute("SELECT value FROM app_settings WHERE key='retained-setting'").fetchone()[0]=='yes'
     assert (path/'original.pdf').read_bytes()==b'%PDF-synthetic'
@@ -63,7 +67,7 @@ def test_activity_gate_prevents_reset_and_new_work_overlap():
 
 def test_reset_api_requires_secret_confirmation_and_exclusive_gate(business,monkeypatch):
     from fastapi import FastAPI
-    from fastapi.testclient import TestClient
+    from mobile_account_test_helpers import TestClient
     from database.reset_router import router
     from contextlib import nullcontext,contextmanager
     import database.reset_router as reset_api
@@ -140,8 +144,8 @@ def test_failure_rolls_back_hold_and_all_deletes_then_retry(business):
     assert sync_is_held(c)
 
 def test_phone_auth_preserved_but_sync_is_held_after_restart(business):
-    from fastapi.testclient import TestClient
-    from lan_sync.app import create_app
+    from mobile_account_test_helpers import TestClient
+    from mobile_account_test_helpers import create_app
     c,s,b,phone,path=business
     service()(c,confirmation='초기화',confirmed=True,request_id='d'*32,backup_directory=path/'backups')
     app=create_app(path/'synthetic.sqlite3')

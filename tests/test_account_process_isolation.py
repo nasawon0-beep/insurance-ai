@@ -1,9 +1,9 @@
 """Isolation acceptance fixtures, NOT real central-login / installed-app evidence."""
 import hashlib,os,subprocess,sys
 from pathlib import Path
-from fastapi.testclient import TestClient
+from mobile_account_test_helpers import TestClient
 from account_workspace import VerifiedPrincipal,workspace_for
-from lan_sync.app import create_app
+from mobile_account_test_helpers import create_app
 
 A='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 B='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'

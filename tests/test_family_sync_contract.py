@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 
-from fastapi.testclient import TestClient
+from mobile_account_test_helpers import TestClient
 
 
 def setup_family_sync(tmp_path, monkeypatch):
@@ -34,7 +34,7 @@ def pair(app, client):
 
 
 def test_family_sync_is_capability_gated_for_old_clients(tmp_path, monkeypatch):
-    from lan_sync.app import create_app
+    from mobile_account_test_helpers import create_app
 
     path, _a, _b, edge = setup_family_sync(tmp_path, monkeypatch)
     app = create_app(path)
@@ -66,7 +66,7 @@ def test_family_sync_is_capability_gated_for_old_clients(tmp_path, monkeypatch):
 
 def test_family_sync_tombstone_and_authentication(tmp_path, monkeypatch):
     from database import db, family
-    from lan_sync.app import create_app
+    from mobile_account_test_helpers import create_app
 
     path, a, _b, edge = setup_family_sync(tmp_path, monkeypatch)
     app = create_app(path)
