@@ -41,7 +41,7 @@ test("resolveLicenseStatus still refuses local/cached dev-signed license in cent
 test("account-isolated desktop rejects local provider before any login or license call", () => {
   const fn = body(auth, "export async function authenticate(");
   assert.match(fn, /if \(provider !== 'central' \|\| !centralEnabled\(\)\) throw new Error\(CENTRAL_ACCOUNT_REQUIRED_MESSAGE\)/);
-  assert.match(fn, /return authenticateCentral\(mode, email, password\)/);
+  assert.match(fn, /return authenticateCentral\(email, password\)/);
   assert.ok(!/call\(/.test(fn));
   const provider = body(auth, "export function getAuthProvider()");
   assert.ok(!/return "local"/.test(provider));
@@ -82,4 +82,11 @@ test("linking still requires central session first", () => {
   const link = body(auth, "export async function linkLocalAccount(");
   assert.ok(link.indexOf("centralClient().auth.getSession()") < link.indexOf('call("/auth/login"'));
   assert.match(link, /if \(!centralToken\) throw/);
+});
+
+
+test("desktop registration opens the website and never creates an account through the SDK", () => {
+  assert.match(login, /await openUrl\(CENTRAL_SIGNUP_URL\)/);
+  assert.ok(!auth.includes("auth.signUp("));
+  assert.ok(!login.includes('setMode("register")'));
 });

@@ -17,9 +17,6 @@ export const CENTRAL_PUBLISHABLE_KEY = clean(env.VITE_MOADOOM_SUPABASE_PUBLISHAB
 export const CENTRAL_LICENSE_PUBLIC_KEYS = parsePublicKeys(env.VITE_MOADOOM_LICENSE_PUBLIC_KEYS);
 export const CENTRAL_SITE_URL = (clean(env.VITE_MOADOOM_SITE_URL) ||
   "https://nasawon0-beep.github.io/insurance-ai-updates/").replace(/\/?$/, "/");
-// 모아둠 계정 신규 가입 열기("true"). 값이 없거나 "true"가 아니면 닫힘 — 기존 계정 로그인만(롤백용).
-export const CENTRAL_SIGNUP_OPEN = clean(env.VITE_MOADOOM_SIGNUP_OPEN) === "true";
-
 export function isPublishableKey(key: string): boolean {
   // secret/service_role 키를 실수로 넣으면 중앙 기능을 켜지 않는다.
   return key.startsWith("sb_publishable_") || (key.startsWith("eyJ") && !/service_role/.test(safeJwtRole(key)));
@@ -47,5 +44,6 @@ export function centralEnabled(): boolean {
 
 export const CENTRAL_LICENSE_ENDPOINT = `${CENTRAL_URL}/functions/v1/moadoom-license`;
 export const CENTRAL_ACCOUNT_URL = `${CENTRAL_SITE_URL}account/`;
+export const CENTRAL_SIGNUP_URL = CENTRAL_ACCOUNT_URL + "#signup";
 export const CENTRAL_RESET_URL = `${CENTRAL_SITE_URL}account/reset.html`;
 export const CENTRAL_ADMIN_URL = `${CENTRAL_SITE_URL}admin/`;

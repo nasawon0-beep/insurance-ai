@@ -23,7 +23,7 @@ import {
   localSessionAllowed,
   SERVER_UNREACHABLE_MESSAGE,
 } from "./licenseStatus";
-import { CENTRAL_ACCOUNT_URL, CENTRAL_LICENSE_ENDPOINT, CENTRAL_LICENSE_PUBLIC_KEYS, CENTRAL_PUBLISHABLE_KEY, CENTRAL_RESET_URL, CENTRAL_SIGNUP_OPEN, centralEnabled } from "./centralConfig";
+import { CENTRAL_LICENSE_ENDPOINT, CENTRAL_LICENSE_PUBLIC_KEYS, CENTRAL_PUBLISHABLE_KEY, CENTRAL_RESET_URL, centralEnabled } from "./centralConfig";
 import { centralClient } from "./centralClient";
 import { type LicenseFetchResult, resolveCentralLicenseWith } from "./centralLicenseFlow";
 import type { SignedCentralLicense } from "./licenseToken";
@@ -207,26 +207,17 @@ export async function fetchMe(): Promise<{ id: string; email: string; created_at
   return r.user;
 }
 
-export type AuthenticateResult = { user: User | null; requiresEmailConfirmation: boolean };
-
-/** 중앙(모아둠 계정) 로그인/가입. 가입은 확인 메일을 거쳐야 로그인된다. */
-async function authenticateCentral(mode: "login" | "register", email: string, password: string): Promise<AuthenticateResult> {
+/** 웹에서 가입한 모아둠 계정으로 로그인한다. */
+async function authenticateCentral(email: string, password: string): Promise<void> {
   resetAccountRequests();
   if (IS_NATIVE_RUNTIME) await invoke('account_session_close');
   const sb = centralClient();
-  if (mode === "register") {
-    if (!CENTRAL_SIGNUP_OPEN) throw new Error("모아둠 계정 신규 가입은 아직 열리지 않았습니다. 기존 계정으로 로그인하세요.");
-    const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: CENTRAL_ACCOUNT_URL } });
-    if (error) throw new Error(error.message);
-    if (!data.session) return { user: null, requiresEmailConfirmation: true };
-  } else {
-    const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) {
-      if (/email not confirmed/i.test(error.message)) {
-        throw new Error("이메일 확인이 끝나지 않았습니다. 가입 확인 메일의 링크를 누른 뒤 다시 로그인하세요.");
-      }
-      throw new Error(/invalid login credentials/i.test(error.message) ? "이메일 또는 비밀번호가 올바르지 않습니다." : error.message);
+  const { error: loginError } = await sb.auth.signInWithPassword({ email, password });
+  if (loginError) {
+    if (/email not confirmed/i.test(loginError.message)) {
+      throw new Error("이메일 확인이 끝나지 않았습니다. 가입 확인 메일의 링크를 누른 뒤 다시 로그인하세요.");
     }
+    throw new Error(/invalid login credentials/i.test(loginError.message) ? "이메일 또는 비밀번호가 올바르지 않습니다." : loginError.message);
   }
   // 로컬 캐시가 아니라 Auth 서버가 확인한 사용자 정보를 쓴다.
   const { data, error } = await sb.auth.getUser();
@@ -237,17 +228,15 @@ async function authenticateCentral(mode: "login" | "register", email: string, pa
   if (previous?.id !== user.id) localStorage.removeItem(LS.centralLicense); // 다른 회원의 캐시 재사용 금지
   localStorage.setItem(LS.provider, "central");
   localStorage.setItem(LS.user, JSON.stringify(user));
-  return { user, requiresEmailConfirmation: false };
 }
 
 export async function authenticate(
-  mode: "login" | "register",
   email: string,
   password: string,
   provider: AuthProvider = "central",
-): Promise<AuthenticateResult> {
+): Promise<void> {
   if (provider !== 'central' || !centralEnabled()) throw new Error(CENTRAL_ACCOUNT_REQUIRED_MESSAGE);
-  return authenticateCentral(mode, email, password);
+  return authenticateCentral(email, password);
 }
 
 /** 로그아웃: 세션/캐시만 지운다. 고객 자료(local-engine DB/PDF)는 건드리지 않는다. */
