@@ -51,6 +51,8 @@ class ResidentNumberFlowTest {
             compose.waitUntil(15_000) { compose.onAllNodesWithText(number).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(number).assertIsDisplayed()
             val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+            android.os.SystemClock.sleep(500) // Wait for the composed frame to reach the display compositor.
             val capture = instrumentation.uiAutomation.takeScreenshot()
             val captureFile = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "qa-resident-number-capture.png")
             captureFile.outputStream().use { capture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }

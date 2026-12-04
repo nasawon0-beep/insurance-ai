@@ -50,6 +50,8 @@ class CustomerProfileDetailTest {
             scenario.onActivity { activity ->
                 org.junit.Assert.assertTrue(activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE == 0)
             }
+            instrumentation.waitForIdleSync()
+            android.os.SystemClock.sleep(500) // Wait for the composed frame to reach the display compositor.
             val capture = instrumentation.uiAutomation.takeScreenshot()
             val captureFile = java.io.File(context.getExternalFilesDir(null), if (dark) "qa-profile-dark.png" else "qa-profile-light.png")
             captureFile.outputStream().use { capture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
