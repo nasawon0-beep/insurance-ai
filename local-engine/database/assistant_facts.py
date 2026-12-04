@@ -1,7 +1,7 @@
 """Answer contract and shortfall questions using the customer's saved figures."""
 import re
 
-from .report_money import parse_amount
+from .report_money import parse_amount, verified_kb_diagnosis
 
 
 def _compact(value):
@@ -151,7 +151,17 @@ def shortfall_answer(question, customer_name, items, *, combined=False):
         goal_page = row.get("recommendation_page")
         if goal_page and goal_page != row.get("source_page"):
             page += f" · 권장·진단 {goal_page}쪽"
-        if gap_requested and (unknown or cur is None or goal is None):
+        diagnosis = None
+        if row.get("basis") == "보험사 원본" and row.get("report_format") == "KB":
+            diagnosis = verified_kb_diagnosis(row.get("kb_diagnosis"), goal, row.get("source_status"))
+        if gap_requested and diagnosis and cur in (None, diagnosis["current"]):
+            gap = max(0, -diagnosis["difference"])
+            summary_note = f" · 요약표 가입금액 {row.get('amount_text') or '공란'}" if unknown or cur is None else ""
+            if row.get("source_page"):
+                summary_note += f" · 원본 {row['source_page']}쪽"
+            lines.append(f"{row['name']}: 진단표 기준 부족액 {gap:,}원 (권장 {goal:,}원, 가입 {diagnosis['current']:,}원)"
+                         f" · 원본 판정 {row['source_status']} · KB 권장·진단 {diagnosis['page']}쪽{summary_note}")
+        elif gap_requested and (unknown or cur is None or goal is None):
             status = f" · 원본 판정 {row['source_status']}" if row.get("source_status") else ""
             if goal is not None and goal_page and goal_page != row.get("source_page"):
                 status += f" · 진단표 권장액 {goal:,}원"

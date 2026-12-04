@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { groupByCategory } from "./coverageCategories";
+import { InsuranceAmounts } from "./ReportCoverageTable";
 import { normalizeCoverageRows, parseCoverageJson, type CoverageRow } from "./coverageRows";
 import { describePolicySaveFailure, hasOlderReportContracts, isAggregateSummaryPolicy } from "./coverageDocument";
 
@@ -292,6 +293,7 @@ export function CoverageTable({ rows }: { rows: CoverageRow[] }) {
     (a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || a.pct - b.pct,
   );
   const groups = groupByCategory(sorted);
+  const showKB = sorted.some(r => r.report_format === "KB");
   const gap = sorted.filter((r) => r.status !== "충분").length;
   return (
     <div style={{ margin: "8px 0", maxWidth: 640 }}>
@@ -312,6 +314,7 @@ export function CoverageTable({ rows }: { rows: CoverageRow[] }) {
               <th style={{ padding: "4px 8px", textAlign: "right" }}>충족률</th>
               <th style={{ padding: "4px 8px", textAlign: "right" }}>현재 보장</th>
               <th style={{ padding: "4px 8px", textAlign: "right" }}>권장</th>
+              {showKB && <th style={{ padding: "4px 8px", textAlign: "right" }}>보험사 기준 부족액</th>}
             </tr>
           </thead>
           <tbody>
@@ -326,8 +329,12 @@ export function CoverageTable({ rows }: { rows: CoverageRow[] }) {
                     </span>
                   </td>
                   <td style={{ padding: "4px 8px", textAlign: "right", color: s.fg }}>{r.pct == null || r.status === "확인필요" ? "—" : r.pct + "%"}</td>
-                  <td style={{ padding: "4px 8px", textAlign: "right" }}>{r.current ?? "-"}</td>
+                  <td style={{ padding: "4px 8px", textAlign: "right" }}>{r.current ?? "-"}<InsuranceAmounts amounts={r.kb_breakdown} /></td>
                   <td style={{ padding: "4px 8px", textAlign: "right", color: "var(--color-text-secondary)" }}>{r.recommended ?? "-"}</td>
+                  {showKB && <td style={{ padding: "4px 8px", textAlign: "right" }}>
+                    {r.shortage_amount == null ? "확인 필요" : r.shortage_amount.toLocaleString("ko-KR") + "원"}
+                    {r.recommendation_page && <small> · 진단 {r.recommendation_page}쪽</small>}
+                  </td>}
                 </tr>
               );
             })}
@@ -546,10 +553,11 @@ export async function savePolicies(
       }
       // A source hash identifies a document, not an individual contract.
       // Several products, renewals or numbered contracts may share one PDF.
+      const startDate = (p.start_date || p.issued_date) as string | undefined;
       const existing = existingPolicies.find((item) => (
         key(item.insurer) === key(p.insurer) &&
         key(item.product_name) === key(p.product_name) &&
-        key(item.start_date) === key(p.issued_date) &&
+        key(item.start_date) === key(startDate) &&
         key(item.policy_number) === key(p.policy_number) &&
         key(item.payment_period) === key(p.payment_period) &&
         key(item.insured_period) === key(p.insured_period) &&
@@ -569,7 +577,7 @@ export async function savePolicies(
           plan_type: (p.plan_type as string) || null,
           premium: prem > 0 ? prem : null,
           payment_cycle: (p.payment_cycle as string) || null,
-          start_date: (p.issued_date as string) || null,
+          start_date: startDate || null,
           end_date: (p.end_date as string) || null,
           // 보험기간/납입기간은 정식 필드로도 보낸다 → 서버가 만기·납입종료일 자동 산출.
           // memo 크램(위 `memo`)은 하위호환용으로 유지.

@@ -8,7 +8,8 @@ import pdfplumber
 from pdfplumber.utils import cluster_objects
 
 from .policy_coverages import compact, infer_amount_status, normalize_standard_name, parse_amount
-from .report_money import report_unit
+from hashlib import sha256
+from .report_money import KB_SUMMARY_COLUMNS, report_unit, verified_kb_breakdown, verified_kb_diagnosis
 
 
 ASSESSMENTS = {"충분", "부족", "미가입", "적정", "확인필요"}
@@ -87,9 +88,22 @@ def _compact_meritz_cards(page, number: int) -> list[dict]:
     return rows
 
 
+def _kb_diagnosis(row, page, unit, goal):
+    token = row[4]
+    sign = token[:1]
+    signed = sign in ("+", "-", "−", "–")
+    magnitude = parse_amount(token[1:] if signed else token, unit)
+    if magnitude is None or (magnitude and not signed):
+        return None
+    difference = -magnitude if sign in ("-", "−", "–") else magnitude
+    return verified_kb_diagnosis(
+        {"page": page, "current": parse_amount(row[3], unit), "difference": difference}, goal, row[5])
+
+
 def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
     summary = []
     goals = defaultdict(list)
+    diagnoses = defaultdict(list)
     compact_pages = []
     with pdfplumber.open(path) as pdf:
         for number, text in pages:
@@ -101,7 +115,23 @@ def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
             kb_goal = "진단현황" in title or "담보진단" in title
             if not (meritz or kb_total or kb_goal):
                 continue
-            for ti, table in enumerate(pdf.pages[number - 1].extract_tables()):
+            pdf_page = pdf.pages[number - 1]
+            # This KB form prints the column headings in a shared background image.
+            known_layout = kb_total and any(
+                img.get("srcsize") == (1654, 2339) and
+                sha256(img["stream"].get_rawdata()).hexdigest() == "dccede3676d876974126aec3648397ac6a23b8f3ac3136f33645c7b4c5b8443e"
+                for img in getattr(pdf_page, "images", ())
+            )
+            for ti, table in enumerate(pdf_page.extract_tables()):
+                columns = None
+                if kb_total:
+                    for cells in table:
+                        labels = tuple(compact(c or "") for c in cells[3:])
+                        if len(cells) == 7 and set(labels) == set(KB_SUMMARY_COLUMNS):
+                            columns = labels
+                            break
+                    if columns is None and known_layout:
+                        columns = KB_SUMMARY_COLUMNS
                 header = next((cells for cells in table if len(cells) >= 4 and
                                ("권장금액" in compact(cells[2] or "") or
                                 any("기준담보" in compact(c or "") for c in cells))), [])
@@ -125,19 +155,29 @@ def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
                         standard = raw if compact(raw) in KB_DISTINCT else normalize_standard_name(None, raw)
                     elif kb_goal and len(row) in (6, 8):
                         assessment = row[5] if len(row) == 6 else row[4]
-                        if assessment in ASSESSMENTS:
-                            goals[compact(raw)].append((row[2], parse_amount(row[2], goal_unit), assessment, number))
+                        target = parse_amount(row[2], goal_unit)
+                        if len(row) == 6 and "전체담보진단현황" in title:
+                            # The eight-column insurer breakdown has no signed difference column.
+                            diagnoses[compact(raw)].append(_kb_diagnosis(row, number, report_unit(text), target))
+                        if assessment in ASSESSMENTS or assessment == "과다":
+                            goals[compact(raw)].append((row[2], target, assessment, number))
                         continue
                     else:
                         continue
                     value = parse_amount(current, current_unit)
+                    breakdown = None
+                    if kb_total and columns and not meritz_table:
+                        values = {label: parse_amount(cell, current_unit) for label, cell in zip(columns, row[3:])
+                                  if cell not in ("", "-", "–")}
+                        breakdown = verified_kb_breakdown(values, value)
                     group = row[0] or group
                     summary.append(dict(source_type="observed_summary", coverage_name=standard,
                         source_coverage_name=raw, source_group=group, amount=value, amount_text=current,
                         amount_status=infer_amount_status(value, current), recommended_amount_text=goal,
                         recommended_amount=parse_amount(goal, goal_unit), source_status=status, source_page=number,
                         source_table=ti, source_row=ri, recommendation_page=goal_page,
-                        report_format="메리츠" if meritz_table else "KB"))
+                        report_format="메리츠" if meritz_table else "KB",
+                        **({"kb_breakdown": breakdown} if breakdown else {})))
         if not summary:
             for number in compact_pages:
                 summary.extend(_compact_meritz_cards(pdf.pages[number-1], number))
@@ -147,14 +187,26 @@ def read_report_summary(path: str, pages: list[tuple[int, str]]) -> list[dict]:
             goal, value, status, page = matches[0]
             item.update(recommended_amount_text=goal, recommended_amount=value,
                         source_status=status, recommendation_page=page)
+            candidates = diagnoses.get(compact(item["source_coverage_name"]), [])
+            if candidates and all(candidates):
+                first = candidates[0]
+                if (all((d["current"], d["difference"]) == (first["current"], first["difference"]) for d in candidates)
+                        and item["amount"] in (None, first["current"])):
+                    item["kb_diagnosis"] = first
     return summary
 
 
 def preview_row(item: dict) -> dict:
     amount, goal = item["amount"], item["recommended_amount"]
+    diagnosis = item.get("kb_diagnosis")
+    display = item["amount_text"] or None
+    if diagnosis and amount is None:
+        amount = diagnosis["current"]
+        display = f"{amount:,}원"
     known = amount is not None and item["amount_status"] in ("known", "explicit_zero")
+    known = known or bool(diagnosis)
     status = item["source_status"] if known else "확인필요"
-    return {**item, "name": item["source_coverage_name"], "current": item["amount_text"] or None,
+    return {**item, "name": item["source_coverage_name"], "current": display,
             "recommended": item["recommended_amount_text"], "current_amount": amount,
             "status": status or "확인필요", "pct": round(100 * amount / goal) if known and goal else None,
             "shortage_amount": max(goal - amount, 0) if known and goal is not None else None}

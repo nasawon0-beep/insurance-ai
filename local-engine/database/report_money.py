@@ -4,6 +4,15 @@ from decimal import Decimal
 
 
 UNIT = {"원": 1, "천원": 1_000, "만원": 10_000, "백만원": 1_000_000, "억원": 100_000_000}
+KB_SUMMARY_COLUMNS = ("KB손해보험", "손해보험", "생명보험", "공제/체신")
+
+
+def verified_kb_breakdown(value, total):
+    if type(total) is not int or not isinstance(value, dict) or not value:
+        return None
+    if any(k not in KB_SUMMARY_COLUMNS or type(v) is not int or v < 0 for k, v in value.items()):
+        return None
+    return value if sum(value.values()) == total else None
 _UNIT_NAME = "|".join(UNIT)
 _NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
 _PART = re.compile(rf"({_NUMBER})\s*([천백십]?)")
@@ -65,3 +74,17 @@ def parse_amount(amount_text: str | None, unit: str | None = None) -> int | None
     if total != total.to_integral_value() or total > 9_007_199_254_740_991:
         return None
     return int(total)
+
+
+def verified_kb_diagnosis(value, goal, status):
+    """Validate a printed KB difference against both amounts on the diagnosis row."""
+    if not isinstance(value, dict) or type(goal) is not int or goal < 0:
+        return None
+    page, current, difference = (value.get(k) for k in ("page", "current", "difference"))
+    if any(type(n) is not int for n in (page, current, difference)) or page < 1 or current < 0:
+        return None
+    valid_status = {"미가입"} if current == 0 and difference < 0 else set()
+    valid_status.update({"부족"} if difference < 0 else {"적정", "충분", "과다"})
+    if difference != current - goal or status not in valid_status:
+        return None
+    return {"page": page, "current": current, "difference": difference}

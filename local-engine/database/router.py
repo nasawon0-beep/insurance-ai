@@ -1232,13 +1232,14 @@ def _is_aggregate_summary_row(row: dict) -> bool:
 
 def _quick_policies_from_coverage_rows(rows: list[dict], limit: int = 50) -> list[dict]:
     """계약별 담보 원장 행을 계약 검수용 요약으로 묶는다. LLM 호출 없음."""
-    grouped: dict[tuple[str, str], dict] = {}
+    grouped: dict[tuple, dict] = {}
     for r in rows:
         if _is_aggregate_summary_row(r):
             continue
         insurer = (r.get("insurer") or "알 수 없음").strip() or "알 수 없음"
         product = (r.get("product_name") or "보장분석 요약").strip() or "보장분석 요약"
-        key = (insurer, product)
+        motor = r.get("standard_name_raw") == "자동차보험"
+        key = (insurer, product, r.get("start_date"), r.get("end_date")) if motor else (insurer, product)
         if key not in grouped:
             grouped[key] = {
                 "insurer": insurer,
@@ -1249,6 +1250,8 @@ def _quick_policies_from_coverage_rows(rows: list[dict], limit: int = 50) -> lis
                 "payment_period": None,
                 "insured_period": None,
                 "issued_date": None,
+                **({"start_date": r.get("start_date"), "end_date": r.get("end_date"),
+                    "identity_review_required": True} if motor else {}),
             }
         if r.get("end_date") and not grouped[key].get("insured_period"):
             grouped[key]["insured_period"] = r.get("end_date")

@@ -878,6 +878,9 @@ def _build_items(
             observed_amount = observed.get("amount")
             current = int(observed_amount or 0)
             amount_status = str(observed.get("amount_status") or "no_evidence")
+            if observed_amount is None and observed.get("kb_diagnosis"):
+                current = observed["kb_diagnosis"]["current"]
+                amount_status = "known" if current else "explicit_zero"
             source_kind = "observed_summary"
             observed_status = str(observed.get("source_status") or observed.get("status") or "").strip() or None
             source_difference = None if current == calculated and amount_status == calculated_amount_status else f"원본 {current}원 / 자체계산 {calculated}원"
@@ -1442,6 +1445,7 @@ def _normalize_observed_summary(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         return []
     from .policy_coverages import infer_amount_status, parse_amount
+    from .report_money import verified_kb_breakdown, verified_kb_diagnosis
 
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, int | None, int | None, str]] = set()
@@ -1473,6 +1477,9 @@ def _normalize_observed_summary(value: Any) -> list[dict[str, Any]]:
         if semantic_key in seen:
             continue
         seen.add(semantic_key)
+        status = str(raw.get("source_status") or raw.get("status") or "").strip() or None
+        diagnosis = verified_kb_diagnosis(raw.get("kb_diagnosis"), source_goal, status) if raw.get("report_format") == "KB" else None
+        breakdown = verified_kb_breakdown(raw.get("kb_breakdown"), amount) if raw.get("report_format") == "KB" else None
         out.append({
             "id": f"observed-summary:{index}:{page or 0}:{_compact(name)}",
             "policy_id": None,
@@ -1483,7 +1490,9 @@ def _normalize_observed_summary(value: Any) -> list[dict[str, Any]]:
             "source_table": raw.get("source_table"),
             "source_row": raw.get("source_row"),
             "recommendation_page": raw.get("recommendation_page"),
-            "source_status": str(raw.get("source_status") or raw.get("status") or "").strip() or None,
+            "source_status": status,
+            **({"kb_diagnosis": diagnosis} if diagnosis and amount in (None, diagnosis["current"]) else {}),
+            **({"kb_breakdown": breakdown} if breakdown else {}),
             "recommended_amount": source_goal,
             "recommended_amount_text": raw.get("recommended_amount_text"),
             "rider_name": source_name,

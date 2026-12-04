@@ -11,6 +11,8 @@ export type ReportRow = {
   source_page: number | null;
   recommendation_page?: number | null;
   report_format?: string;
+  kb_diagnosis?: {page: number; current: number; difference: number};
+  kb_breakdown?: Record<string, number>;
 };
 
 const key = (name: string) => name.replace(/\s+/g, "");
@@ -18,6 +20,13 @@ const catalogue = new Map(COVERAGE_CATALOG.map(item => [key(item.name), item]));
 const won = (n: number | null | undefined) => n == null ? "확인 필요" : n.toLocaleString("ko-KR") + "원";
 const gap = (goal: number | null | undefined, current: number | null) =>
   goal == null || current == null ? null : Math.max(0, goal - current);
+
+export function InsuranceAmounts({ amounts }: { amounts?: Record<string, number> }) {
+  if (!amounts || !Object.keys(amounts).length) return null;
+  return <details><summary>보험 구분별 금액</summary>
+    {Object.entries(amounts).map(([label, n]) => <div key={label}>{label} {won(n)}</div>)}
+  </details>;
+}
 
 function groupOf(row: ReportRow) {
   const name = row.source_coverage_name;
@@ -78,6 +87,8 @@ export function ReportCoverageTable({ rows, sourceHash }: { rows: ReportRow[]; s
       <span className="report-toggle"><span className="when-closed">펼쳐보기</span><span className="when-open">접기</span></span>
     </summary>
     <div className="report-body">
+    {rows.some(r => r.report_format === "KB" && !r.kb_diagnosis && r.amount == null && r.recommendation_page) &&
+      <p>진단표 금액이 저장되지 않은 항목이 있습니다. 자료분석의 ‘보장분석서 PDF’에서 원본을 다시 분석해 주세요.</p>}
     {sourceHash && <div><label>원본 PDF 연결 <input type="file" accept="application/pdf,.pdf" onChange={e => {
       const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void attach(f);
     }} /></label><span role="status">{pdfMessage}</span></div>}
@@ -92,11 +103,14 @@ export function ReportCoverageTable({ rows, sourceHash }: { rows: ReportRow[]; s
       <th>원문 판정</th><th>모아둠 기본 권장</th><th>기본 기준 부족액</th><th>PDF 근거</th>
     </tr></thead><tbody>{visible.map((r,i) => {
       const appGoal = catalogue.get(key(r.standard_name))?.recommended;
+      const current = r.amount ?? r.kb_diagnosis?.current ?? null;
       return <tr key={r.source_coverage_name + ":" + i}><th scope="row">{r.source_coverage_name}</th>
-        <td>{r.amount == null ? (r.amount_text || "공란") + " · 금액 확인 필요" : won(r.amount)}</td>
-        <td>{won(r.recommended_amount)}</td><td>{won(gap(r.recommended_amount,r.amount))}</td>
+        <td>{current == null ? (r.amount_text || "공란") + " · 금액 확인 필요" : won(current)}
+          {r.amount == null && r.kb_diagnosis && <small> · 진단표 기준 (요약표 {r.amount_text || "공란"})</small>}
+          <InsuranceAmounts amounts={r.kb_breakdown} /></td>
+        <td>{won(r.recommended_amount)}</td><td>{won(r.kb_diagnosis ? Math.max(0, -r.kb_diagnosis.difference) : gap(r.recommended_amount, current))}</td>
         <td>{r.source_status || "확인 필요"}</td><td>{appGoal == null ? "대응 기준 없음" : won(appGoal)}</td>
-        <td>{appGoal == null ? "—" : won(gap(appGoal,r.amount))}</td>
+        <td>{appGoal == null ? "—" : won(gap(appGoal,current))}</td>
         <td>{r.source_page ? pageLink(r.source_page, r.source_page+"쪽") : "확인 필요"}{r.recommendation_page && r.recommendation_page !== r.source_page ? <> · {pageLink(r.recommendation_page, "진단 "+r.recommendation_page+"쪽")}</> : ""}</td>
       </tr>;
     })}</tbody></table></div>

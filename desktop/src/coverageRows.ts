@@ -9,6 +9,9 @@ export type CoverageRow = {
   recommended_amount?: number | null;
   current_amount?: number | null;
   shortage_amount?: number | null;
+  report_format?: string;
+  kb_breakdown?: Record<string, number>;
+  recommendation_page?: number;
   source_page?: number | null;
   raw_text?: string | null;
   confidence?: number | null;
@@ -55,9 +58,18 @@ export function normalizeCoverageRows(rows: unknown[]): CoverageRow[] {
       const coverageGroup = typeof row.coverage_group === "string" ? row.coverage_group.trim() : "";
       if (coverageName) normalized.coverage_name = coverageName;
       if (coverageGroup) normalized.coverage_group = coverageGroup;
-      if (Number.isFinite(recommendedAmount)) normalized.recommended_amount = recommendedAmount;
-      if (Number.isFinite(currentAmount)) normalized.current_amount = currentAmount;
-      if (Number.isFinite(shortageAmount)) normalized.shortage_amount = shortageAmount;
+      if (row.recommended_amount != null && Number.isFinite(recommendedAmount)) normalized.recommended_amount = recommendedAmount;
+      if (row.current_amount != null && Number.isFinite(currentAmount)) normalized.current_amount = currentAmount;
+      if (row.shortage_amount != null && Number.isFinite(shortageAmount)) normalized.shortage_amount = shortageAmount;
+      if (row.report_format === "KB") {
+        normalized.report_format = "KB";
+        if (typeof row.recommendation_page === "number") normalized.recommendation_page = row.recommendation_page;
+        if (row.kb_breakdown && typeof row.kb_breakdown === "object") {
+          const amounts = Object.entries(row.kb_breakdown).filter((e): e is [string, number] =>
+            typeof e[1] === "number" && Number.isSafeInteger(e[1]) && e[1] >= 0);
+          if (amounts.length) normalized.kb_breakdown = Object.fromEntries(amounts);
+        }
+      }
       if (Number.isFinite(sourcePage)) normalized.source_page = sourcePage;
       if (typeof row.raw_text === "string") normalized.raw_text = row.raw_text;
       if (Number.isFinite(confidence)) normalized.confidence = confidence;
