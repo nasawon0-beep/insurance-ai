@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-scaffold"
-version = "2.5.34"
+version = "2.5.35"
 dependencies = [
  "base64 0.22.1",
  "fs2",
