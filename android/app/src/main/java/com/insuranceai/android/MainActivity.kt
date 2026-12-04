@@ -74,7 +74,7 @@ class MainActivity : FragmentActivity() {
             com.insuranceai.android.ui.AccountGate(
                 repository = container.accountRepository,
                 availability = authenticationAvailability,
-                onSecuritySettings = { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+                onSecuritySettings = ::openDeviceLockSettings,
                 authenticate = { credential, success, error -> authenticate(success, error, credential) },
                 clearLocalData = { container.syncRepository.prepareNewPc() },
                 beforeLogout = { sessionManager.endSession(); container.accountRepository.lock() },
@@ -91,7 +91,7 @@ class MainActivity : FragmentActivity() {
                 sessionManager = sessionManager,
                 authenticationGate = container.authenticationGate,
                 authenticationAvailability = authenticationAvailability,
-                onSecuritySettings = { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+                onSecuritySettings = ::openDeviceLockSettings,
                 onCredentialAuthenticate = { success, error -> authenticate(success, error, credentialOnly = true) },
                 onDownloadUpdate = ::downloadUpdate,
                 onAuthenticate = { onSuccess, onError ->
@@ -108,6 +108,18 @@ class MainActivity : FragmentActivity() {
                 if (!sessionManager.isSessionValid() || !account.isReady()) account.lock()
             }
         }
+    }
+
+    private fun openDeviceLockSettings() {
+        // Request the OS enrollment UI without requesting device-administrator privileges.
+        for (action in listOf(android.app.admin.DevicePolicyManager.ACTION_SET_NEW_PASSWORD, Settings.ACTION_SECURITY_SETTINGS)) {
+            try { startActivity(Intent(action)); return }
+            catch (_: android.content.ActivityNotFoundException) { }
+            catch (_: SecurityException) { }
+        }
+        AlertDialog.Builder(this).setTitle("휴대폰 잠금 설정")
+            .setMessage("휴대폰 설정에서 PIN·패턴·비밀번호를 설정한 뒤 모아둠으로 돌아와 주세요.")
+            .setPositiveButton("확인", null).show()
     }
 
     private fun authenticate(onSuccess: () -> Unit, onError: (String) -> Unit, credentialOnly: Boolean = false) {

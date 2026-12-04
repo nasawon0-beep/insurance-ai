@@ -23,6 +23,13 @@ class AuthenticationPolicyTest {
             assertEquals(AuthenticationRoute.CREDENTIAL, authenticationRoute(sdk, enrolled, true))
         }
     }
+    @Test fun credentialPreferenceRequiresItsOwnAvailableAuthenticator() {
+        val biometricOnly = AuthenticationAvailability(biometricReady = true)
+        assertTrue(biometricOnly.canAuthenticateWith(false))
+        assertFalse(biometricOnly.canAuthenticateWith(true))
+        assertTrue(AuthenticationAvailability(deviceCredentialReady = true).canAuthenticateWith(true))
+        assertFalse(AuthenticationAvailability().canAuthenticateWith(false))
+    }
     @Test fun missingScreenLockNeverUnlocksOrOffersCredentialAuthentication() {
         val unavailable = AuthenticationAvailability()
         assertFalse(unavailable.canAuthenticate)

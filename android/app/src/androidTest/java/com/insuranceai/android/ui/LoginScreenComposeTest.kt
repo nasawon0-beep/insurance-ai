@@ -53,8 +53,9 @@ class LoginScreenComposeTest {
                     onCredentialAuthenticate = { credential++ },
                     onAuthenticate = { biometric++ })
             } }
-            compose.onNodeWithText("휴대폰 잠금으로 시작").assertIsNotEnabled()
-            compose.onNodeWithText("휴대폰 잠금 설정 열기").performClick()
+            compose.onNodeWithText("휴대폰 잠금 설정하고 계속").assertIsEnabled().performClick()
+            compose.onNodeWithText("휴대폰 잠금 설정이 필요합니다").assertIsDisplayed()
+            compose.onNodeWithText("잠금 설정 열기").performClick()
             assertEquals(1, settings)
             compose.runOnIdle { availability.value = AuthenticationAvailability(biometricReady = true, deviceCredentialReady = true) }
             compose.onNodeWithText("인증하고 시작").assertIsEnabled()

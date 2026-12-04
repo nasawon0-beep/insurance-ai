@@ -6,6 +6,8 @@ data class AuthenticationAvailability(
     val message: String = "휴대폰 설정에서 화면 잠금(PIN·패턴·비밀번호)을 등록한 뒤 돌아와 주세요.",
 ) {
     val canAuthenticate: Boolean get() = biometricReady || deviceCredentialReady
+    fun canAuthenticateWith(credentialOnly: Boolean): Boolean =
+        if (credentialOnly) deviceCredentialReady else canAuthenticate
 }
 
 enum class AuthenticationRoute { BIOMETRIC, BIOMETRIC_OR_CREDENTIAL, CREDENTIAL, LEGACY_CREDENTIAL, UNAVAILABLE }

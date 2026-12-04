@@ -37,6 +37,8 @@ fun AccountGate(repository: AccountRepository, availability: AuthenticationAvail
     var error by remember { mutableStateOf<String?>(null) }
     var showPasswordLogin by remember { mutableStateOf(false) }
     var logoutConfirm by remember { mutableStateOf(false) }
+    var showLockSetup by remember { mutableStateOf(false) }
+    val canUnlock = availability.canAuthenticateWith(state.credentialOnly)
     val context = LocalContext.current
     DisposableEffect(repository) { onDispose { repository.cancelPendingLogin() } }
     fun failure(cause: Throwable) {
@@ -75,21 +77,27 @@ fun AccountGate(repository: AccountRepository, availability: AuthenticationAvail
                     OutlinedTextField(password, { password = it }, enabled = !busy, label = { Text("비밀번호") },
                         singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
-                    Button(enabled = !busy && availability.canAuthenticate && email.isNotBlank() && password.isNotEmpty(),
+                    Button(enabled = !busy && (!canUnlock || (email.isNotBlank() && password.isNotEmpty())),
                         modifier = Modifier.fillMaxWidth(), onClick = {
+                            if (!canUnlock) {
+                                error = null; showLockSetup = true
+                                return@Button
+                            }
                             busy = true; error = null
                             val submittedPassword = password; password = ""
                             scope.launch {
                                 try { repository.login(email, submittedPassword); unlock(state.credentialOnly) }
                                 catch (cause: Throwable) { failure(cause) }
                             }
-                        }) { Text(if (busy) "로그인 확인 중…" else "로그인 후 휴대폰 인증") }
+                        }) { Text(if (busy) "로그인 확인 중…" else if (!canUnlock) "휴대폰 잠금 설정하고 계속" else "로그인 후 휴대폰 인증") }
                     TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://nasawon0-beep.github.io/insurance-ai-updates/account/"))) }) { Text("회원가입 · 비밀번호 찾기") }
                 } else {
-                    Button(enabled = !busy && availability.canAuthenticate, modifier = Modifier.fillMaxWidth(), onClick = {
-                        busy = true; error = null; unlock(state.credentialOnly)
-                    }) { Text(if (busy) "확인 중…" else if (state.credentialOnly) "휴대폰 잠금으로 열기" else "인증하고 열기") }
+                    Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                        if (!canUnlock) { error = null; showLockSetup = true }
+                        else { busy = true; error = null; unlock(state.credentialOnly) }
+                    }) { Text(if (busy) "확인 중…" else if (!canUnlock) "휴대폰 잠금 설정하고 계속"
+                        else if (state.credentialOnly) "휴대폰 잠금으로 열기" else "인증하고 열기") }
                     if (!state.credentialOnly && availability.deviceCredentialReady) {
                         OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { busy = true; error = null; unlock(true) }) {
                             Text("PIN·패턴·비밀번호 사용")
@@ -108,6 +116,10 @@ fun AccountGate(repository: AccountRepository, availability: AuthenticationAvail
             }
         }
     }
+    if (showLockSetup) DeviceLockSetupDialog(
+        onDismiss = { showLockSetup = false },
+        onSettings = { showLockSetup = false; onSecuritySettings() },
+    )
     if (state.needsReset) AlertDialog(onDismissRequest = { if (!busy) repository.cancelReset() },
         title = { Text("이전 폰 자료를 정리할까요?") },
         text = { Text("다른 계정 또는 계정 확인 전의 자료가 있습니다. 새 계정으로 시작하면 이 폰의 고객 자료, 미전송 자료, PC 연결을 삭제합니다. PC에 저장된 원본은 유지됩니다.") },

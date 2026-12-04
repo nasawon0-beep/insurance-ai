@@ -91,7 +91,12 @@ fun LoginScreen(
     onAuthenticate: (errorSink: (String) -> Unit) -> Unit,
 ) {
     var error by remember { mutableStateOf<String?>(null) }
+    var showLockSetup by remember { mutableStateOf(false) }
     LaunchedEffect(availability) { error = null }
+    if (showLockSetup) DeviceLockSetupDialog(
+        onDismiss = { showLockSetup = false },
+        onSettings = { showLockSetup = false; onSecuritySettings() },
+    )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
         Text("모아둠", fontWeight = FontWeight.Bold)
         Text("고객 자료는 기기에 암호화 저장되며, 페어링한 PC와 같은 Wi-Fi에서만 동기화합니다.")
@@ -100,9 +105,13 @@ fun LoginScreen(
         Spacer(Modifier.height(16.dp))
         Button(
             modifier = Modifier.fillMaxWidth(),
-            enabled = availability.canAuthenticate,
-            onClick = { error = null; onAuthenticate { error = it } }
-        ) { Text(if (availability.biometricReady) "인증하고 시작" else "휴대폰 잠금으로 시작") }
+            onClick = {
+                error = null
+                if (availability.canAuthenticate) onAuthenticate { error = it }
+                else showLockSetup = true
+            }
+        ) { Text(if (!availability.canAuthenticate) "휴대폰 잠금 설정하고 계속"
+            else if (availability.biometricReady) "인증하고 시작" else "휴대폰 잠금으로 시작") }
         if (availability.biometricReady && availability.deviceCredentialReady && onCredentialAuthenticate != null) {
             OutlinedButton(onClick = { error = null; onCredentialAuthenticate { error = it } }, modifier = Modifier.fillMaxWidth()) {
                 Text("PIN·패턴·비밀번호로 인증")
