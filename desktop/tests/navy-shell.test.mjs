@@ -45,7 +45,7 @@ test('API calls retain the base contract with the defined coverage import change
       }
       if (name === 'PolicyList.tsx') {
         return call.replace('start_date: (p.issued_date as string) || null,',
-          'start_date: (p.issued_date as string) || null, end_date: (p.end_date as string) || null,');
+          'start_date: startDate || null, end_date: (p.end_date as string) || null,');
       }
       return call;
     });
@@ -55,6 +55,10 @@ test('API calls retain the base contract with the defined coverage import change
       const firstRefresh = expected.indexOf('refreshList()');
       assert.ok(firstRefresh >= 0);
       expected.splice(firstRefresh + 1, 0, 'refreshList()');
+    }
+    if (name === 'PolicyList.tsx') {
+      assert.match(source(name), /const startDate = \(p\.start_date \|\| p\.issued_date\)/);
+      assert.match(source(name), /key\(item\.start_date\) === key\(startDate\)/);
     }
     assert.deepEqual(calls(source(name)),expected,name);
   }
