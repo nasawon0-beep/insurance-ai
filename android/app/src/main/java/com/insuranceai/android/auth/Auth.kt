@@ -44,6 +44,11 @@ class BiometricAuthManager(private val activity: FragmentActivity) {
     }
 
     fun authenticate(onSuccess: () -> Unit, onError: (String) -> Unit, onFailedAttempt: () -> Unit = {}, credentialOnly: Boolean = false) {
+        // Authentication may follow an asynchronous account response; Android UI must use the host thread.
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            activity.runOnUiThread { authenticate(onSuccess, onError, onFailedAttempt, credentialOnly) }
+            return
+        }
         if (request != null) { onError("진행 중인 인증을 먼저 완료하거나 취소해 주세요."); return }
         val available = availability()
         val route = authenticationRoute(Build.VERSION.SDK_INT, available, credentialOnly)
@@ -51,7 +56,8 @@ class BiometricAuthManager(private val activity: FragmentActivity) {
         request = Request(onSuccess, onError, onFailedAttempt)
         try {
             if (route == AuthenticationRoute.LEGACY_CREDENTIAL) launchCredential() else launchPrompt(route)
-        } catch (_: RuntimeException) {
+        } catch (error: RuntimeException) {
+            android.util.Log.w("MoaDoomAuth", "Device authentication UI failed", error)
             fail("인증 화면을 열지 못했습니다. 휴대폰 잠금 설정을 확인한 뒤 다시 시도해 주세요.")
         }
     }

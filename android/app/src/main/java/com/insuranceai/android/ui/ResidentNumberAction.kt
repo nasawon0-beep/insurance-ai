@@ -43,7 +43,7 @@ internal fun ResidentNumberAction(customerId: String, model: CustomersModel) = k
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var systemPromptOpen by remember { mutableStateOf(false) }
-    val secure = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+    val captureAllowed = DialogProperties(securePolicy = SecureFlagPolicy.SecureOff)
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) number = null
@@ -116,7 +116,7 @@ internal fun ResidentNumberAction(customerId: String, model: CustomersModel) = k
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
     if (enrolling) AlertDialog(
-        onDismissRequest = { enrolling = false; code = "" }, properties = secure,
+        onDismissRequest = { enrolling = false; code = "" }, properties = captureAllowed,
         title = { Text("주민번호 조회 권한 등록 · 처음 한 번") },
         text = { Column {
             Text("PC의 설정·진단 → 모바일 연결 → 새 기기 등록 코드에서 새 코드를 발급해 입력하세요. 동기화 연결에 이미 사용한 코드는 다시 쓸 수 없습니다. 등록 뒤에는 조회할 때마다 휴대폰 생체인식 또는 PIN·패턴·비밀번호로 인증합니다.")
@@ -124,7 +124,7 @@ internal fun ResidentNumberAction(customerId: String, model: CustomersModel) = k
         } }, confirmButton = { TextButton(onClick = { read(code, requestedCredential) }, enabled = code.length == 6) { Text("등록하고 인증") } },
         dismissButton = { TextButton(onClick = { enrolling = false; code = "" }) { Text("취소") } },
     )
-    number?.let { value -> AlertDialog(onDismissRequest = { number = null }, properties = secure,
+    number?.let { value -> AlertDialog(onDismissRequest = { number = null }, properties = captureAllowed,
         title = { Text("주민등록번호") }, text = { Text(value, style = MaterialTheme.typography.titleLarge) },
         confirmButton = { TextButton(onClick = { number = null }) { Text("닫기") } },
     ) }

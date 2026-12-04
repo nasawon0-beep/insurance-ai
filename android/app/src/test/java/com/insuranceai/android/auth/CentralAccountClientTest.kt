@@ -10,7 +10,7 @@ class CentralAccountClientTest {
     private val other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     private val now = 1_800_000_000L
     private fun user(id: String = subject) = JSONObject().put("id",id).put("email","qa@example.invalid").put("email_confirmed_at","2026-01-01")
-    private fun tokens() = JSONObject().put("access_token","synthetic-access-token-for-unit-tests").put("refresh_token","synthetic-refresh-token-for-unit-tests").put("expires_in",3600)
+    private fun tokens() = JSONObject().put("access_token","synthetic-access-token-for-unit-tests").put("refresh_token","abc123def456").put("expires_in",3600)
     private fun saved(expires: Long = now + 3600, issued: Long = now - 60) = CentralSession(AccountIdentity(CENTRAL_ISSUER,subject),"qa@example.invalid",
         "synthetic-old-access-token","synthetic-old-refresh-token",expires,issued)
 

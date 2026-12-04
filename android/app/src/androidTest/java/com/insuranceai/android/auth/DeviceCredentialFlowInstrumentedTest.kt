@@ -30,12 +30,15 @@ class DeviceCredentialFlowInstrumentedTest {
         assertTrue(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
         val container = (context.applicationContext as InsuranceAiApplication).container
         // Test-only dependency replacement; no bypass or QA flag exists in the release application.
-        val synthetic = object : CentralAccountService {
-            override suspend fun login(email: String, password: String) = CentralSession(
-                AccountIdentity(CENTRAL_ISSUER, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), email,
-                "synthetic-central-access-token-only", "synthetic-central-refresh-token-only", System.currentTimeMillis()/1000+3600)
-            override suspend fun validate(session: CentralSession, allowOffline: Boolean) = session
-        }
+        // Exercise the production response parser, including the provider's legacy token shape.
+        val verifiedRequests = java.util.concurrent.atomic.AtomicInteger()
+        val synthetic = CentralAccountClient({ path, _, _ ->
+            if (path == "/user") verifiedRequests.incrementAndGet()
+            if (path == "/user") org.json.JSONObject().put("id", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+                .put("email", "synthetic@example.invalid").put("email_confirmed_at", "2026-01-01")
+            else org.json.JSONObject().put("access_token", "synthetic-central-access-token-only")
+                .put("refresh_token", "abc123def456").put("expires_in", 3600)
+        })
         val field = AccountRepository::class.java.getDeclaredField("central").apply { isAccessible = true }
         val original = field.get(container.accountRepository)
         field.set(container.accountRepository, synthetic)
@@ -43,7 +46,11 @@ class DeviceCredentialFlowInstrumentedTest {
         try { ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("이메일").performTextReplacement("synthetic@example.invalid")
             compose.onNode(hasSetTextAction() and hasText("비밀번호")).performTextReplacement("synthetic-password")
-            compose.onNodeWithText("로그인 후 휴대폰 인증").performClick()
+            compose.waitForIdle()
+            val before = verifiedRequests.get()
+            compose.onNodeWithText("로그인 후 휴대폰 인증").assertIsEnabled().performClick()
+            compose.waitUntil(10_000) { verifiedRequests.get() > before }
+            compose.waitForIdle()
             awaitEditablePassword()
             assertTrue(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
             val cancelledDeadline = SystemClock.uptimeMillis() + 10_000
@@ -59,7 +66,11 @@ class DeviceCredentialFlowInstrumentedTest {
             compose.onNodeWithText("동기화").assertDoesNotExist()
             compose.onNodeWithText("이메일").performTextReplacement("synthetic@example.invalid")
             compose.onNode(hasSetTextAction() and hasText("비밀번호")).performTextReplacement("synthetic-password")
-            compose.onNodeWithText("로그인 후 휴대폰 인증").performClick()
+            compose.waitForIdle()
+            val beforeRetry = verifiedRequests.get()
+            compose.onNodeWithText("로그인 후 휴대폰 인증").assertIsEnabled().performClick()
+            compose.waitUntil(10_000) { verifiedRequests.get() > beforeRetry }
+            compose.waitForIdle()
             enterPin(pin)
             // Existing pre-account QA data must be explicitly cleared, exactly as a real upgrade.
             compose.waitUntil(15_000) {

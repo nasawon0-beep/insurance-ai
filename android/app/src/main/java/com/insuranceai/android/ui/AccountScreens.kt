@@ -44,6 +44,7 @@ fun AccountGate(repository: AccountRepository, availability: AuthenticationAvail
     fun failure(cause: Throwable) {
         if (cause is CancellationException) throw cause
         error = when (cause) {
+            is com.insuranceai.android.auth.AccountResponseInvalid,
             is com.insuranceai.android.auth.AccountLoginRequired,
             is com.insuranceai.android.auth.AccountNetworkUnavailable -> cause.message
             is IllegalArgumentException -> "이메일과 비밀번호를 확인해 주세요."

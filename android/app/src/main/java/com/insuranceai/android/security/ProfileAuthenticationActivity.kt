@@ -29,7 +29,7 @@ class ProfileAuthenticationActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(TextView(this).apply {
             text = "주민등록번호 조회 인증\n휴대폰 인증을 완료해 주세요."
             textSize = 20f

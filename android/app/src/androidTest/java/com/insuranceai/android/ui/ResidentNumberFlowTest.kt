@@ -50,6 +50,11 @@ class ResidentNumberFlowTest {
             credential.enterPin(pin)
             compose.waitUntil(15_000) { compose.onAllNodesWithText(number).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(number).assertIsDisplayed()
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val capture = instrumentation.uiAutomation.takeScreenshot()
+            val captureFile = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "qa-resident-number-capture.png")
+            captureFile.outputStream().use { capture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            capture.recycle()
             compose.waitUntil(35_000) { compose.onAllNodesWithText(number).fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithText("PIN·패턴·비밀번호로 보기").performClick()
             credential.awaitPassword()

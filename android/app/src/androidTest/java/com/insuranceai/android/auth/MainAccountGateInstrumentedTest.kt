@@ -27,15 +27,14 @@ class MainAccountGateInstrumentedTest {
             compose.waitForIdle()
             assertFalse(lazyDatabase.isInitialized())
             assertTrue(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
-            // Capture only the signed-out QA screen; release FLAG_SECURE remains enabled in the shipped app.
-            scenario.onActivity { it.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+            // Verify the shipped release allows capture without a test-only flag override.
+            scenario.onActivity { assertEquals(0, it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE) }
             compose.waitForIdle()
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val screenshot = instrumentation.uiAutomation.takeScreenshot()
             val output = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "qa-account-login.png")
             output.outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             screenshot.recycle()
-            scenario.onActivity { it.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
         }
     }
 }

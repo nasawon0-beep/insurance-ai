@@ -32,6 +32,7 @@ class CentralSession(val identity: AccountIdentity, val email: String,
 
 class AccountLoginRequired : SecurityException("계정 로그인이 필요합니다. 이메일과 비밀번호를 다시 확인해 주세요.")
 class AccountNetworkUnavailable : IOException("계정 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.")
+class AccountResponseInvalid : IllegalStateException("계정 서버의 로그인 응답을 처리하지 못했습니다. 앱을 업데이트한 뒤 다시 시도해 주세요.")
 class AccountConnectionException(message: String) : IllegalStateException(message)
 
 interface CentralAccountService {
@@ -69,15 +70,24 @@ class CentralAccountClient(
     }
 
     private suspend fun verifiedSession(body: JSONObject): CentralSession {
-        val access = body.getString("access_token")
-        val refresh = body.getString("refresh_token")
-        if (access.length !in 20..16384 || refresh.length !in 20..16384) throw AccountLoginRequired()
+        // Tokens are opaque provider-issued strings. Legacy Supabase refresh tokens are
+        // 12 characters; imposing a JWT-like minimum rejects valid password logins.
+        // The authenticated /user request below remains the source of account identity.
+        val access = responseToken(body, "access_token")
+        val refresh = responseToken(body, "refresh_token")
         val user = request("/user", token = access)
         val identity = AccountIdentity(CENTRAL_ISSUER, user.getString("id"))
         verifyUser(user, identity)
         val ttl = body.optLong("expires_in", 0).coerceIn(0, 86400)
         if (ttl < 60) throw AccountLoginRequired()
         return CentralSession(identity, user.getString("email"), access, refresh, nowSeconds() + ttl, nowSeconds())
+    }
+
+    private fun responseToken(body: JSONObject, field: String): String {
+        val value = body.opt(field) as? String ?: throw AccountResponseInvalid()
+        if (value.isEmpty() || value.length > 16384 || value.any { it.isWhitespace() || it.isISOControl() })
+            throw AccountResponseInvalid()
+        return value
     }
 
     private fun verifyUser(user: JSONObject, expected: AccountIdentity) {

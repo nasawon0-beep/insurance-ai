@@ -48,8 +48,12 @@ class CustomerProfileDetailTest {
             compose.onNodeWithText("정보 수정").performScrollTo().assertIsDisplayed()
             compose.waitForIdle()
             scenario.onActivity { activity ->
-                org.junit.Assert.assertTrue(activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+                org.junit.Assert.assertTrue(activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE == 0)
             }
+            val capture = instrumentation.uiAutomation.takeScreenshot()
+            val captureFile = java.io.File(context.getExternalFilesDir(null), if (dark) "qa-profile-dark.png" else "qa-profile-light.png")
+            captureFile.outputStream().use { capture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            capture.recycle()
             compose.onNodeWithText("정보 수정").performClick()
             compose.onNodeWithText("고객 정보 수정").assertIsDisplayed()
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

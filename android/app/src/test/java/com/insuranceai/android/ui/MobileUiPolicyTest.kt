@@ -1,9 +1,6 @@
 package com.insuranceai.android.ui
 
-import com.insuranceai.android.shouldProtectScreen
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MobileUiPolicyTest {
@@ -21,9 +18,4 @@ class MobileUiPolicyTest {
         assertEquals("전송 대기 없음", pendingSyncSummary(0))
     }
 
-    @Test
-    fun captureIsAllowedOnlyForDebugBuilds() {
-        assertFalse(shouldProtectScreen(isDebug = true))
-        assertTrue(shouldProtectScreen(isDebug = false))
-    }
 }

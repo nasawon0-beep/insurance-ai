@@ -42,11 +42,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (shouldProtectScreen(BuildConfig.DEBUG)) {
-            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        // The user may capture app screens for support and their own records.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -203,8 +200,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 }
-
-fun shouldProtectScreen(isDebug: Boolean): Boolean = !isDebug
 
 fun shouldUseDarkSystemBarIcons(appSurfaceLuminance: Float): Boolean = appSurfaceLuminance >= 0.5f
 
